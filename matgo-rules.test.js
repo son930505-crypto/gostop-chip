@@ -77,13 +77,20 @@ var odd = two(); odd.ppp = 2200;
 var od = L.calcRound(odd, 0, {score:7, go:0, losers:[{idx:1}]});
 assert(od.lines[0].raw===14000 && od.lines[0].pay===14000, '점당 맞춤 '+od.lines[0].raw);
 
-// 8) 벌금은 500원. 잔액이 모자라면 순서대로 빚 장부. 뻑은 빚 없음
-var fn = L.newGame(['가','나','다'], 100000, 2000);
-[0,1,2].forEach(function(i){ L.charge(fn, i, i+1, 100000); });
-fn.players[0].bal = 700;
-var fr = L.fine(fn, 0, 'fine');
-assert(fr && fr.total===1000 && fn.players[0].bal===-300, '벌금 전액 '+fn.players[0].bal);
-assert(fn.owe && fn.owe[0] && fn.owe[0][2]===500 && !fn.owe[0][1], '나중 사람만 500 '+JSON.stringify(fn.owe));
+// 8) 벌금·멍청이·광값·죽음은 새로 못 냄. 예전 저장분의 잔액과 빚 장부는 그대로
+var fn = two();
+fn.players[0].bal = 99000; fn.players[1].bal = 101000;
+fn.fines = [{id:1, t:1, r:1, i:0, kind:'fine', each:500, to:[{i:1, pay:500}], total:500, after:99000}];
+fn.owe = {0:{1:500}};
+var before = bals(fn);
+L.negFix(fn);
+assert(L.fine(fn, 0, 'fine')===null, '새 벌금 없음');
+assert(L.foolStep(fn, 0, 1).ok===false, '새 멍청이 없음');
+assert(L.gwStep(fn, 0, 1).ok===false, '새 광값 없음');
+assert(L.setDead(fn, 0, true).ok===false, '죽음 없음');
+assert(bals(fn)===before && fn.fines.length===1 && fn.owe[0][1]===500, '예전 잔액 유지 '+bals(fn));
+var rp = L.roundPlayers(fn, {0:true}, {1:true});
+assert(rp.play.join()==='0,1', '광팔이·죽음 표시는 사람을 빼지 않음 '+rp.play);
 
 // 9) 보기용 링크에 이번 판 뻑이 남음
 var pkd = two();
@@ -100,4 +107,4 @@ var ss = L.settle(sp);
 assert(ss.rows[2].net===-100000 && ss.rows[0].cut+ss.rows[1].cut===1000, '부족분 '+ss.rows[0].cut+'+'+ss.rows[1].cut);
 assert(ss.rows[0].cut%500===0 && ss.rows[1].cut%500===0, '500 단위');
 
-console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'fine', fn.players[0].bal);
+console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn));
