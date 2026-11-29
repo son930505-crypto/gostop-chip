@@ -107,4 +107,22 @@ var ss = L.settle(sp);
 assert(ss.rows[2].net===-100000 && ss.rows[0].cut+ss.rows[1].cut===1000, '부족분 '+ss.rows[0].cut+'+'+ss.rows[1].cut);
 assert(ss.rows[0].cut%500===0 && ss.rows[1].cut%500===0, '500 단위');
 
-console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn));
+// 11) 5고 x8, 점당 2,000, 계산 496,000. 시드는 첫 충전 100,000. 잔액 104,000이어도 100,000만.
+// 추가 충전은 상한을 올리지 않음. 잔액이 시드보다 적으면 잔액만.
+var seed = L.newGame(['준석','세훈'], 100000, 2000);
+L.charge(seed, 0, 1, 100000);
+L.charge(seed, 1, 2, 100000);
+L.charge(seed, 1, 3, 50000);
+assert(L.chargeCap(seed, 1)===100000, '추가 충전 후에도 시드 '+L.chargeCap(seed, 1));
+seed.players[0].bal = 96000;
+seed.players[1].bal = 104000;
+var sd = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1}]});
+assert(sd.lines[0].formula.indexOf('496,000')>=0 && sd.lines[0].maxim && sd.lines[0].raw===100000, '맥심 '+sd.lines[0].formula);
+assert(sd.lines[0].pay===100000 && !sd.lines[0].capped && sd.total===100000, '104,000이 아니라 시드 '+sd.lines[0].pay);
+seed.players[1].bal = 80000;
+var low = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1}]});
+assert(low.lines[0].maxim && low.lines[0].raw===100000 && low.lines[0].pay===80000 && low.lines[0].capped, '잔액이 시드보다 적음 '+low.lines[0].pay);
+var gbSeed = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1, gobak:true}]});
+assert(gbSeed.lines[0].maxim && gbSeed.lines[0].pay===80000, '고박도 시드 후 잔액 '+gbSeed.lines[0].pay);
+
+console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);
