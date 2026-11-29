@@ -1,0 +1,138 @@
+// node matgo-rules.test.js
+var fs = require('fs');
+var html = fs.readFileSync(__dirname + '/matgo.html', 'utf8');
+var a = html.indexOf('<script id="logic">'), b = html.indexOf('</script>', a);
+var L = new Function(html.slice(a + '<script id="logic">'.length, b) + '\nreturn L;')();
+function assert(c, m){ if (!c) throw new Error(m || 'fail'); }
+function bals(g){ return g.players.map(function(p){ return p.bal; }).join(); }
+function sum(g){ return g.players.reduce(function(s,p){ return s+p.bal; }, 0); }
+function two(){
+  var g = L.newGame(['준석','수현'], 100000, 2000);
+  g.players.forEach(function(p,i){ L.charge(g, i, i+1, 100000); });
+  return g;
+}
+
+// 1) 손실은 넣은 돈까지. 부족분은 받은 사람이 500원 단위로 덜 받음
+var neg = two();
+neg.players[0].bal = 150000;
+neg.players[1].bal = -500;
+neg.owe = {1:{0:500}};
+var st = L.settle(neg);
+assert(st.rows[1].net===-100000 && st.rows[1].short===500, '넣은 돈까지만 '+st.rows[1].net);
+assert(st.rows[0].cut===500 && st.sumNet===-50500, '받은 사람이 500 덜 받음 '+st.sumNet);
+
+// 2) 500원. 잔액 2,300이면 첫뻑은 2,000만
+var poor = two();
+poor.players[1].bal = 2300;
+var pk = L.mbonus(poor, 0, 'pk1');
+assert(pk.ok && pk.pay===2000 && poor.players[1].bal===300 && poor.players[0].bal===102000, '2300→2000 '+bals(poor));
+assert(!poor.owe, '뻑은 빚 장부 없음');
+assert(sum(poor)===102300, '합계');
+
+// 3) 한 판 상한은 첫 충전. 고박은 추가 2배 없이 몫만. 뻑은 상한 밖
+var cap = L.newGame(['준석','수현','세훈'], 100000, 2000);
+[0,1,2].forEach(function(i){ L.charge(cap, i, i+1, 10000); cap.players[i].bal = 100000; });
+var sc = L.calcRound(cap, 0, {score:7, go:0, losers:[{idx:1, gobak:true},{idx:2}]});
+assert(sc.lines[0].share===14000 && sc.lines[0].raw===10000 && sc.lines[0].maxim, '고박 합 28000이 아니라 자기몫+상대몫 후 상한 '+sc.lines[0].raw);
+assert(sc.lines[1].raw===0, '다른 사람은 0');
+L.mbonus(cap, 0, 'pk1');
+assert(cap.players[1].bal===100000-14000, '뻑 14000은 상한과 따로 '+cap.players[1].bal);
+
+// 4) 첫뻑 즉시, 연뻑은 차액만, 판 점수에서 또 안 뺌
+var live = two();
+var a1 = L.mbonus(live, 0, 'pk1');
+assert(a1.pay===14000 && bals(live)==='114000,86000', bals(live));
+var a2 = L.mbonus(live, 0, 'pk2');
+assert(a2.pay===14000 && bals(live)==='128000,72000', '연뻑 차액 '+bals(live));
+var again = L.mbonus(live, 0, 'pk2');
+assert(again.pay===0, '연뻑 두 번은 더 안 뺌');
+var before = bals(live);
+var res = L.calcRound(live, 1, {score:7, go:0, losers:[{idx:0}], ppeoks:[]});
+var copy = JSON.parse(JSON.stringify(live));
+L.applyRound(copy, res);
+assert(copy.players[0].bal===128000-res.lines[0].pay, '점수만 '+copy.players[0].bal);
+assert(res.lines[0].pay===14000, '7점 '+res.lines[0].pay);
+
+// 5) 무효는 뻑 돈을 되돌림. 이미 썼으면 막힘
+var back = two();
+L.mbonus(back, 0, 'pk1');
+var sv = sum(back);
+assert(L.voidRound(back, false).ok && bals(back)==='100000,100000', '무효 '+bals(back));
+assert(sum(back)===sv, '무효 합계');
+var stuck = two();
+L.mbonus(stuck, 0, 'pk1');
+stuck.players[0].bal = 0;
+var bad = L.voidRound(stuck, false);
+assert(bad.ok===false && stuck.players[1].bal===86000, '쓴 돈 무효 거부');
+
+// 6) 첫따닥도 즉시, 500원
+var tt = two();
+tt.ppp = 1500;
+var t1 = L.mbonus(tt, 0, 'tt1');
+assert(t1.pay===10500 && tt.players[1].bal===89500, '따닥 '+bals(tt));
+
+// 7) 점당 2200은 2000으로. 판 점수도 그 단위
+assert(L.unitAmt(2200)===2000 && L.unitAmt(100)===500, '단위');
+var odd = two(); odd.ppp = 2200;
+var od = L.calcRound(odd, 0, {score:7, go:0, losers:[{idx:1}]});
+assert(od.lines[0].raw===14000 && od.lines[0].pay===14000, '점당 맞춤 '+od.lines[0].raw);
+
+// 8) 벌금·멍청이·광값·죽음은 새로 못 냄. 예전 저장분의 잔액과 빚 장부는 그대로
+var fn = two();
+fn.players[0].bal = 99000; fn.players[1].bal = 101000;
+fn.fines = [{id:1, t:1, r:1, i:0, kind:'fine', each:500, to:[{i:1, pay:500}], total:500, after:99000}];
+fn.owe = {0:{1:500}};
+var before = bals(fn);
+L.negFix(fn);
+assert(L.fine(fn, 0, 'fine')===null, '새 벌금 없음');
+assert(L.foolStep(fn, 0, 1).ok===false, '새 멍청이 없음');
+assert(L.gwStep(fn, 0, 1).ok===false, '새 광값 없음');
+assert(L.setDead(fn, 0, true).ok===false, '죽음 없음');
+assert(bals(fn)===before && fn.fines.length===1 && fn.owe[0][1]===500, '예전 잔액 유지 '+bals(fn));
+var rp = L.roundPlayers(fn, {0:true}, {1:true});
+assert(rp.play.join()==='0,1', '광팔이·죽음 표시는 사람을 빼지 않음 '+rp.play);
+
+// 9) 보기용 링크에 이번 판 뻑이 남음
+var pkd = two();
+L.mbonus(pkd, 0, 'pk1');
+var packed = L.packState(pkd);
+assert(packed.g.mbs && packed.g.mbs.length===1 && packed.g.mbs[0].pay===14000 && packed.g.mbs[0].kind==='pk1', '링크 저장');
+
+// 10) 부족분 비율: 받은 600·400이면 500원 단위로 나눔
+var sp = L.newGame(['가','나','다'], 100000, 2000);
+[0,1,2].forEach(function(i){ L.charge(sp, i, i+1, 100000); });
+sp.players[0].bal = 160000; sp.players[1].bal = 140000; sp.players[2].bal = -1000;
+sp.owe = {2:{0:600, 1:400}};
+var ss = L.settle(sp);
+assert(ss.rows[2].net===-100000 && ss.rows[0].cut+ss.rows[1].cut===1000, '부족분 '+ss.rows[0].cut+'+'+ss.rows[1].cut);
+assert(ss.rows[0].cut%500===0 && ss.rows[1].cut%500===0, '500 단위');
+
+// 11) 5고 x8, 점당 2,000, 계산 496,000. 시드는 첫 충전 100,000. 잔액 104,000이어도 100,000만.
+// 추가 충전은 상한을 올리지 않음. 잔액이 시드보다 적으면 잔액만.
+var seed = L.newGame(['준석','세훈'], 100000, 2000);
+L.charge(seed, 0, 1, 100000);
+L.charge(seed, 1, 2, 100000);
+L.charge(seed, 1, 3, 50000);
+assert(L.chargeCap(seed, 1)===100000, '추가 충전 후에도 시드 '+L.chargeCap(seed, 1));
+seed.players[0].bal = 96000;
+seed.players[1].bal = 104000;
+var sd = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1}]});
+assert(sd.lines[0].formula.indexOf('496,000')>=0 && sd.lines[0].maxim && sd.lines[0].raw===100000, '맥심 '+sd.lines[0].formula);
+assert(sd.lines[0].pay===100000 && !sd.lines[0].capped && sd.total===100000, '104,000이 아니라 시드 '+sd.lines[0].pay);
+seed.players[1].bal = 80000;
+var low = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1}]});
+assert(low.lines[0].maxim && low.lines[0].raw===100000 && low.lines[0].pay===80000 && low.lines[0].capped, '잔액이 시드보다 적음 '+low.lines[0].pay);
+var gbSeed = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1, gobak:true}]});
+assert(gbSeed.lines[0].maxim && gbSeed.lines[0].pay===80000, '고박도 시드 후 잔액 '+gbSeed.lines[0].pay);
+
+// 12) 미션 이벤트는 새로 정산하지 않음. 예전 잔액과 기록 글은 그대로
+var evg = two();
+evg.players[0].bal = 110000; evg.players[1].bal = 90000;
+evg.evs = [{t:1, r:1, i:0, id:'cheong', total:4000}];
+evg.log = [{t:'이벤트', r:1, txt:'이벤트 청단 미션 x2!! 준석 성공'}];
+var evb = bals(evg);
+assert(L.eventApply(evg, 0, L.EVENTS.filter(function(e){ return e.id==='cheong'; })[0])===null, '이벤트 정산 없음');
+assert(bals(evg)===evb && evg.evs.length===1 && evg.log[0].txt.indexOf('청단')>=0, '예전 이벤트 잔액·기록');
+assert(html.indexOf('🎉 이벤트')<0 && html.indexOf('시간대별 점당 자동')>=0, '팝업 문구는 없고 점당 자동은 있음');
+
+console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);
