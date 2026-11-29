@@ -125,4 +125,14 @@ assert(low.lines[0].maxim && low.lines[0].raw===100000 && low.lines[0].pay===800
 var gbSeed = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1, gobak:true}]});
 assert(gbSeed.lines[0].maxim && gbSeed.lines[0].pay===80000, '고박도 시드 후 잔액 '+gbSeed.lines[0].pay);
 
+// 12) 미션 이벤트는 새로 정산하지 않음. 예전 잔액과 기록 글은 그대로
+var evg = two();
+evg.players[0].bal = 110000; evg.players[1].bal = 90000;
+evg.evs = [{t:1, r:1, i:0, id:'cheong', total:4000}];
+evg.log = [{t:'이벤트', r:1, txt:'이벤트 청단 미션 x2!! 준석 성공'}];
+var evb = bals(evg);
+assert(L.eventApply(evg, 0, L.EVENTS.filter(function(e){ return e.id==='cheong'; })[0])===null, '이벤트 정산 없음');
+assert(bals(evg)===evb && evg.evs.length===1 && evg.log[0].txt.indexOf('청단')>=0, '예전 이벤트 잔액·기록');
+assert(html.indexOf('🎉 이벤트')<0 && html.indexOf('시간대별 점당 자동')>=0, '팝업 문구는 없고 점당 자동은 있음');
+
 console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);
