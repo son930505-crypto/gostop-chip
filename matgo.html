@@ -259,12 +259,14 @@ var L = (function(){
     return {score:base+go, mul: go>=3 ? Math.pow(2, go-2) : 1};
   }
   // opt: {score, go, shake(흔들기 횟수), bomb(폭탄 횟수), losers:[{idx, pi, gwang, meong, gobak}]}
-  // 총통 승: 정해진 점수(기본 10점) x 점당 금액, 다른 배수 없음
+  // 총통 승: 정해진 점수(기본 10점) x 점당 금액. 나가리 배수는 이 점수에 한 번 곱한 뒤 시드 상한. 뻑으로 이미 오간 돈에는 안 곱함.
   function chongtongRound(g, winner, opt){
     var pnw = !!opt.ppeokNWin && !opt.ppeokWin, pw = !!opt.ppeokWin || pnw, sc = opt.ctPts>0 ? opt.ctPts : (pnw ? ppeokNPts(g, 3) : (opt.ppeokWin ? ppeokPoints(g, 3) : (g.ctScore||10)));
+    var nm = g.nextMult||1;
     var lines = opt.losers.map(function(l){
-      var ppp = unitAmt(g.ppp)||g.ppp, raw = sc * ppp;
-      return { idx:l.idx, score:sc, mult:1, parts:[], formula: sc+'점 x '+won(ppp)+' = '+won(raw), raw: raw };
+      var ppp = unitAmt(g.ppp)||g.ppp, base = sc * ppp, raw = base * nm;
+      var formula = sc+'점 x '+won(ppp)+' = '+won(base) + (nm>1 ? ', x'+nm+'(나가리) = '+won(raw) : '');
+      return { idx:l.idx, score:sc, mult:nm, parts: nm>1 ? ['나가리 x'+nm] : [], formula: formula, raw: raw };
     });
     lines.forEach(function(x){ capScoreRaw(g, x); });
     lines.forEach(function(x){ var b = floor500(Math.max(0, g.players[x.idx].bal)); x.pay = Math.min(round500(x.raw), b); x.capped = x.pay < x.raw; });
@@ -379,7 +381,7 @@ var L = (function(){
     delete g.neg; // 판이 끝남: 이 판에서 마이너스였던 사람도 이제 0원 이하면 오링(allIn)
     var wp = g.players[res.winner]; wp.wins = (wp.wins||0) + 1;
     g.lastWin = res.winner; // 직전 판 승리자: 카드에 승 표시, 다음 판 선 기본값 (무효면 그대로 유지)
-    g.round++; g.nextMult = 1;
+    g.round++; g.nextMult = 1; // 나가리 배수는 승리 점수에 이미 곱했으므로 여기서 1로 돌림
     g.log.unshift({t:'판', r:g.round, txt: note || (g.players[res.winner].name+' 승, '+won(res.total)+' 받음')});
   }
   function voidRound(g, doubleNext){
@@ -1298,13 +1300,13 @@ function mbRow(i){ var dis=((!L.live(g,i)&&!g.admin)||L.mbonusFrom(g,i)<0)?' dis
   return '<div class="mbrow">'+['pk1','pk2','tt1'].map(function(k){ var b=L.MBONUS[k]; var pts=k==='pk2'?yeonPts:b.pts; return '<button class="mbb mb_'+k+'"'+dis+' onclick="mbUI('+i+',\''+k+'\')">'+b.name+'<br>'+pts+'점</button>'; }).join('')+'</div>'; }
 function p3Html(){ if(!st.p3||!g) return ''; var p=st.p3, nm=esc(g.players[p.i].name), rule=L.ppeok3Rule();
   var line=p.yeon?('3연뻑 승리. 바로 받은 '+rule.chainSum+'점 + 승리 '+rule.win+'점 = '+rule.yeonShow+'점'):('3뻑 승리. 승리 점수 '+rule.win+'점');
-  var mult=(g.nextMult||1)>1?' 나가리 x'+g.nextMult+'는 승리 7점에 곱해요.':'';
+  var mult=(g.nextMult||1)>1?' 나가리 x'+g.nextMult+'는 승리 '+rule.win+'점에 곱해요.':'';
   return '<div class="flash" id="p3win" style="background:#1d3f8a"><b>'+nm+' 님 '+line+'.</b>'+mult+'<br><button class="b1" id="p3go" onclick="mbWinGo('+p.i+','+(p.yeon?1:0)+')">3뻑 승리로 끝내기</button></div>'; }
 function mbUI(i,k){ var tmp=JSON.stringify(g), r=L.mbonus(g,i,k); if(!r.ok){ if(r.msg) alert(r.msg); return; } if(r.pay>0) prev=tmp; st={pkMsg:r.msg}; if(r.win) st.p3={i:i, yeon:!!r.win.yeon, score:r.win.score}; render(); }
 function mbWinGo(i, yeon){
   var losers=g.players.map(function(p,j){return j;}).filter(function(j){ return j!==i && L.live(g,j); });
   if(!losers.length) return alert('상대가 없어요');
-  var res=L.calcRound(g, i, {score:7, go:0, shake:0, bomb:0, losers:losers.map(function(j){ return {idx:j}; })});
+  var res=L.calcRound(g, i, {score:L.ppeok3Rule().win, go:0, shake:0, bomb:0, losers:losers.map(function(j){ return {idx:j}; })});
   snap();
   var rule=L.ppeok3Rule();
   L.applyRound(g, res, (yeon?'3연뻑 승 (사슬 '+rule.chainSum+'점은 이미 반영, 승리 '+rule.win+'점) ':'3뻑 승 ('+rule.win+'점) ')+g.players[i].name+' '+L.won(res.total));
@@ -1588,7 +1590,7 @@ function checkS1(){
 function toCT(pw){
   var losers=checkS1(); if(!losers) return;
   if (pw==='p3' || pw==='p3c'){
-    st.ct=false; st.ctName=pw==='p3c'?'3연뻑 승':'3뻑 승'; st.score=7; st.go=0; st.shake=0; st.bomb=0; st.lo={};
+    st.ct=false; st.ctName=pw==='p3c'?'3연뻑 승':'3뻑 승'; st.score=L.ppeok3Rule().win; st.go=0; st.shake=0; st.bomb=0; st.lo={};
     losers.forEach(function(i){ st.lo[i]={pi:false,gwang:false,meong:false,gobak:false}; });
     view='s3'; render(); return;
   }

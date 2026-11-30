@@ -171,6 +171,25 @@ var q1=L.mbonus(pm,0,'pk1'), q2=L.mbonus(pm,0,'pk2'), q3=L.mbonus(pm,0,'pk2');
 assert(q1.pay===14000 && q2.pay===14000 && q3.pay===14000 && q3.win && !q3.win.yeon && q3.win.show===7, '피망은 7점 '+q3.win.show);
 L.setPpeok3Mode('hangame');
 assert(L.ppeok3Rule().yeonShow===49 && L.ppeok3Rule().chainSum===42, '기본은 한게임');
+
+// 15) 나가리 다음 총통·3뻑은 승리 점수에만 x2. 반영하면 배수는 1. 뻑으로 이미 오간 돈은 그대로
+var ct = two(); ct.nextMult = 2;
+var ctRes = L.calcRound(ct, 0, {chongtong:true, losers:[{idx:1}]});
+assert(ctRes.lines[0].raw===40000 && ctRes.lines[0].pay===40000 && ctRes.lines[0].formula.indexOf('나가리')>=0, '총통 10점 x2 '+ctRes.lines[0].pay);
+L.applyRound(ct, ctRes, '총통');
+assert(ct.nextMult===1 && ct.players[1].bal===60000, '총통 반영 후 나가리 소진 '+ct.nextMult+' '+ct.players[1].bal);
+var p3n = two(); p3n.nextMult = 2;
+var n1=L.mbonus(p3n,0,'pk1'), n2=L.mbonus(p3n,0,'pk1'), n3=L.mbonus(p3n,0,'pk1');
+assert(n1.pay+n2.pay+n3.pay===42000 && p3n.nextMult===2, '뻑 돈은 나가리 안 탐 '+(n1.pay+n2.pay+n3.pay));
+var p3res = L.calcRound(p3n, 0, {score:7, go:0, losers:[{idx:1}]});
+assert(p3res.lines[0].raw===28000 && p3res.lines[0].pay===28000, '3뻑 승리만 x2 '+p3res.lines[0].pay);
+L.applyRound(p3n, p3res, '3뻑');
+assert(p3n.nextMult===1 && p3n.players[0].bal===170000 && p3n.players[1].bal===30000, '3뻑 반영 후 소진 '+bals(p3n));
+var ctSeed = L.newGame(['준석','수현'], 100000, 2000);
+L.charge(ctSeed, 0, 1, 100000); L.charge(ctSeed, 1, 2, 10000);
+ctSeed.players[0].bal = 200000; ctSeed.players[1].bal = 200000; ctSeed.nextMult = 8;
+var ctCap = L.calcRound(ctSeed, 0, {chongtong:true, losers:[{idx:1}]});
+assert(ctCap.lines[0].maxim && ctCap.lines[0].raw===10000 && ctCap.lines[0].pay===10000, '총통 x8도 시드 '+ctCap.lines[0].pay);
 once.tierOn=true; once.t0=1; once.ppp=1000;
 assert(L.syncPpp(once, 1+40*60000)===false && once.ppp===1000, '판 중 점당 고정');
 var fresh = two(); fresh.tierOn=true; fresh.t0=1; fresh.ppp=1000; fresh.mbs=[];
