@@ -135,4 +135,14 @@ assert(L.eventApply(evg, 0, L.EVENTS.filter(function(e){ return e.id==='cheong';
 assert(bals(evg)===evb && evg.evs.length===1 && evg.log[0].txt.indexOf('청단')>=0, '예전 이벤트 잔액·기록');
 assert(html.indexOf('🎉 이벤트')<0 && html.indexOf('시간대별 점당 자동')>=0, '팝업 문구는 없고 점당 자동은 있음');
 
+// 13) 첫따닥은 같은 판에 한 번. 연타는 차액 0. 뻑이 있으면 점당은 안 바뀜
+var once = two();
+assert(L.mbonus(once, 0, 'tt1').pay===14000, '따닥 1');
+assert(L.mbonus(once, 0, 'tt1').pay===0 && once.players[1].bal===86000, '따닥 연타 '+bals(once));
+once.tierOn=true; once.t0=1; once.ppp=1000;
+assert(L.syncPpp(once, 1+40*60000)===false && once.ppp===1000, '판 중 점당 고정');
+var fresh = two(); fresh.tierOn=true; fresh.t0=1; fresh.ppp=1000; fresh.mbs=[];
+assert(L.syncPpp(fresh, 1+40*60000)===true && fresh.ppp===1500, '손 대기 점당 1500');
+assert(L.syncPpp(fresh, 1+100*60000)===true && fresh.ppp===2000, '손 대기 점당 2000');
+
 console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);

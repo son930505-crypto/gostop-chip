@@ -504,8 +504,8 @@ var L = (function(){
     if (!live(g, i) && !g.admin) return {ok:false, msg:p.name+' 님은 잔액이 0원이에요. 먼저 충전해 주세요'};
     var j = mbonusFrom(g, i); if (j<0) return {ok:false, msg:'상대가 없어요'};
     var ppp = unitAmt(g.ppp)||g.ppp, target = unitAmt(b.pts * ppp);
-    var already = (kind==='pk1' || kind==='pk2') ? mbPaid(g, i, ['pk1','pk2']) : 0;
-    var delta = kind==='tt1' ? target : Math.max(0, target - already);
+    var already = (kind==='pk1' || kind==='pk2') ? mbPaid(g, i, ['pk1','pk2']) : mbPaid(g, i, [kind]);
+    var delta = Math.max(0, target - already);
     if (!(delta>0)) return {ok:true, rec:null, pay:0, capped:false, msg:p.name+' 님 '+b.name+'은 이미 보유머니에 반영돼 있어요'};
     var q = g.players[j], pay = capPay(delta, q.bal);
     if (!pay) return {ok:false, msg:q.name+' 님 잔액이 없어서 낼 돈이 없어요'};
@@ -1085,7 +1085,9 @@ if (typeof module!=='undefined') module.exports = L;
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
 var KEY='matgo_chip_v1', g=null, prev=null, view='main', st={}, RO=false, roT=0;
 function save(){ if (RO) return; localStorage.setItem(KEY, JSON.stringify({g:g, prev:prev})); }
-function load(){ if (RO) return; try{ var d=JSON.parse(localStorage.getItem(KEY)); if(d&&d.g){ g=d.g; prev=d.prev; try{ L.negFix(g); }catch(e){} if(!g.chg) g.chg=[]; } }catch(e){} }
+function load(){ if (RO) return; try{ var d=JSON.parse(localStorage.getItem(KEY)); if(d&&d.g){ g=d.g; prev=d.prev; if(!g.players||!g.players.length){ g=null; prev=null; return; }
+    g.players.forEach(function(p,i){ if(!p||typeof p!=='object'){ g.players[i]={name:(i+1)+'번',bal:0,charges:0,invested:0}; return; } if(!isFinite(+p.bal)) p.bal=0; else p.bal=+p.bal; if(!isFinite(+p.invested)) p.invested=0; else p.invested=+p.invested; if(!isFinite(+p.charges)) p.charges=0; else p.charges=+p.charges; if(p.name==null) p.name=(i+1)+'번'; });
+    try{ L.negFix(g); }catch(e){} if(!g.chg) g.chg=[]; } }catch(e){ g=null; prev=null; } }
 function snap(){ prev = JSON.stringify(g); }
 function dashTap(i){
   if (view!=='main') return;
@@ -1205,6 +1207,7 @@ function start(){
   for (var i=0;i<n;i++){ var v=$('nm'+i).value.trim()||((i+1)+'번'); names.push(v); }
   var ppp=+$('ppp').value, auto=$('tieron').checked;
   if (!auto && !(ppp>0)) return alert('금액을 확인해 주세요');
+  if (!auto) ppp=L.unitAmt(ppp)||500;
   g=L.newGame(names, 100000, auto ? 1500 : ppp); g.tierOn=auto; if (auto) g.ppp=L.tiersOf(g)[0].ppp; L.syncGwang(g); prev=null; view='main'; st={}; render();
 }
 
@@ -1245,7 +1248,7 @@ function renderMain(){
 // 첫뻑·연뻑·첫따닥: 누르면 바로 상대에게서 받음 (되돌리기 가능)
 function mbRow(i){ var p=g.players[i], dis=((!L.live(g,i)&&!g.admin)||L.mbonusFrom(g,i)<0)?' disabled':'';
   return '<div class="mbrow">'+['pk1','pk2','tt1'].map(function(k){ var b=L.MBONUS[k]; return '<button class="mbb mb_'+k+'"'+dis+' onclick="mbUI('+i+',\''+k+'\')">'+b.name+'<br>'+b.pts+'점</button>'; }).join('')+'</div>'; }
-function mbUI(i,k){ var tmp=JSON.stringify(g), r=L.mbonus(g,i,k); if(!r.ok){ if(r.msg) alert(r.msg); return; } prev=tmp; st={pkMsg:r.msg}; render(); }
+function mbUI(i,k){ var tmp=JSON.stringify(g), r=L.mbonus(g,i,k); if(!r.ok){ if(r.msg) alert(r.msg); return; } if(!(r.pay>0)){ st={pkMsg:r.msg}; render(); return; } prev=tmp; st={pkMsg:r.msg}; render(); }
 function fineCnt(c){ return '<div class="fcnt">벌금 '+c.n+'회'+(c.paid||c.got?'<br>낸 벌금 '+(c.paid?'-':'')+W(c.paid)+' / 받은 벌금 '+(c.got?'+':'')+W(c.got):'')+'</div>'; }
 // 벌금: 누르면 바로 반영. 누른 사람이 잔액 있는 나머지 전원에게 벌금 금액씩. 잔액 한도는 뻑 정산과 같은 방식
 // 카드의 광팔이 체크: 한 번에 한 명, 다시 누르면 해제. 판 끝 화면의 선·광팔이 설정과 같은 상태(g.gpPick)
@@ -1458,11 +1461,13 @@ function renderVoid(){
    '<button class="b1" onclick="voidGo(true)">나가리, 다음 판 2배</button>'+
    '<button class="b3" onclick="view=\'main\';render()">취소</button></div>';
 }
-function voidGo(d){ var old=prev; snap(); var r=L.voidRound(g,d); if (r && r.ok===false){ prev=old; alert(r.msg); return; } view='main'; render(); }
+function voidGo(d){ if(view!=='void') return; var old=prev; snap(); var r=L.voidRound(g,d); if (r && r.ok===false){ prev=old; alert(r.msg); return; } view='main'; render(); }
 function undo(){
   if(!prev) return alert('되돌릴 것이 없어요');
   if(!confirm('방금 한 것을 되돌릴까요?')) return;
-  g=JSON.parse(prev); prev=null; render();
+  try{ g=(typeof prev==='string')?JSON.parse(prev):prev; }catch(e){ prev=null; alert('되돌릴 수 없어요'); return; }
+  if(!g||!g.players){ g=null; prev=null; view='main'; render(); return; }
+  prev=null; render();
 }
 
 // 1단계: 선·광팔이만 고르기 (순서는 자리 순서대로 자동) + 광값 + 이긴 사람
@@ -1614,6 +1619,7 @@ function renderS3(){
   app.innerHTML=h;
 }
 function applyIt(){
+  if(view!=='s3' || !st || !st.lo) return;
   var r=curRes(); snap();
   if (st.order) g.order=st.order.slice();
   L.applyRound(g, r, L.roundNote(g, r, {score:st.score, go:st.go, giveup:false, restNames:[], deadNames:[]}));
@@ -1642,7 +1648,7 @@ function renderSet(){
    '<button class="b3" onclick="view=\'main\';render()">돌아가기</button></div>';
   app.innerHTML=h;
 }
-function saveSet(){ var p=+$('sp').value, c=+$('sct').value; if(!(p>0)) return alert('금액을 확인해 주세요'); if(!(c>0)) return alert('총통 점수를 확인해 주세요'); var t1=+$('st1').value,t2=+$('st2').value,t3=+$('st3').value,m1=+$('stm1').value,m2=+$('stm2').value; if(!(t1>0&&t2>0&&t3>0&&m1>0&&m2>m1)) return alert('시간대 금액과 분(2단계 분이 1단계보다 커야 해요)을 확인해 주세요'); var oldP=g.ppp; snap(); g.tierOn=$('stier').checked; g.tiers=[{min:m1,ppp:t1},{min:m2,ppp:t2},{min:null,ppp:t3}]; g.ppp=p; if(g.tierOn&&L.syncPpp(g,Date.now())){} L.syncGwang(g); g.ctScore=c; view='main'; render(); }
+function saveSet(){ var p=L.unitAmt(+$('sp').value), c=+$('sct').value; if(!(p>0)) return alert('금액을 확인해 주세요'); if(!(c>0)) return alert('총통 점수를 확인해 주세요'); var t1=L.unitAmt(+$('st1').value),t2=L.unitAmt(+$('st2').value),t3=L.unitAmt(+$('st3').value),m1=+$('stm1').value,m2=+$('stm2').value; if(!(t1>0&&t2>0&&t3>0&&m1>0&&m2>m1)) return alert('시간대 금액과 분(2단계 분이 1단계보다 커야 해요)을 확인해 주세요'); snap(); g.tierOn=$('stier').checked; g.tiers=[{min:m1,ppp:t1},{min:m2,ppp:t2},{min:null,ppp:t3}]; g.ppp=p; if(g.tierOn&&L.syncPpp(g,Date.now())){} L.syncGwang(g); g.ctScore=c; view='main'; render(); }
 function resetAll(){ if(!confirm('모든 기록을 지우고 새로 시작할까요? (정산 기록은 "지난 정산 기록"에 자동 저장돼요)')) return; if(!confirm('정말 지울까요?')) return; histSave(); g=null; prev=null; localStorage.removeItem(KEY); view='main'; render(); }
 
 function capNote(r){ return r.short ? '<br><span class="capnote" style="font-size:16px;color:#b35c00">실제 손익 '+W(r.rawNet)+' → 충전금액 '+W(r.invested)+'까지만 냄 (부족분 '+W(r.short)+' 안 냄'+((r.cutTo||[]).length?': '+r.cutTo.map(function(c){ return esc(g.players[c.i].name)+' '+W(c.amt); }).join(', ')+' 덜 받음':'')+')</span>' : (r.cut ? '<br><span class="capnote" style="font-size:16px;color:#b35c00">실제 손익 '+(r.rawNet>0?'+':'')+W(r.rawNet)+' → 마이너스로 받은 돈 중 못 받는 '+W(r.cut)+' 빼고</span>' : ''); }
