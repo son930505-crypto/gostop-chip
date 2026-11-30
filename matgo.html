@@ -1654,12 +1654,13 @@ function ppeokBox(){
 function renderS2(){
   var h='<div class="box"><h2>2단계: 점수와 옵션</h2><p>'+esc(g.players[st.w].name)+' 님 승</p>'+
     numBox('sc','score','점수 (고 보너스 빼고)')+
-    numBox('sgo','go','고 몇 번?')+numBox('ssh','shake','흔들기 몇 번?')+numBox('sbo','bomb','폭탄 몇 번?')+'</div>';
+    numBox('sgo','go','고 몇 번?')+numBox('ssh','shake','흔들기 몇 번?')+numBox('sbo','bomb','폭탄 몇 번?')+
+    '<label class="ck"><input type="checkbox" '+(st.giveup?'checked':'')+' onchange="st.giveup=this.checked">총통 포기하고 진행 (x'+L.giveupInfo(g)[0]+', '+L.giveupInfo(g)[1].replace('총통 포기: ','')+')</label></div>';
   Object.keys(st.lo).forEach(function(i){
     var o=st.lo[i];
     h+='<div class="box"><h2>'+esc(g.players[i].name)+' (잔액 '+W(g.players[i].bal)+')</h2>';
     [['pi','피박'],['gwang','광박'],['meong','멍박'],['gobak','고박 (고 불렀다 짐)']].forEach(function(a){
-      h+='<label class="ck"><input type="checkbox" '+(o[a[0]]?'checked':'')+' onchange="st.lo['+i+'].'+a[0]+'=this.checked">'+a[1]+'</label>';
+      h+='<label class="ck"><input type="checkbox" '+(o[a[0]]?'checked':'')+' onchange="'+(a[0]==='meong'?'Object.keys(st.lo).forEach(function(k){st.lo[k].meong=this.checked;},this);render()':'st.lo['+i+'].'+a[0]+'=this.checked')+'">'+a[1]+'</label>';
     });
     h+='</div>';
   });
@@ -1678,7 +1679,7 @@ function toS3(){
 }
 function curSeon(){ return st.seon!==undefined ? st.seon : (st.order ? st.order[0] : undefined); }
 function curRes(){
-  return L.calcRound(g, st.w, {chongtong:!!st.ct, ctPts:st.ct?st.ctPts:0, ctName:st.ct?st.ctName:'', ppeokWin:false, ppeokNWin:false, giveup:false, score:st.score, go:st.go, shake:st.shake, bomb:st.bomb, 
+  return L.calcRound(g, st.w, {chongtong:!!st.ct, ctPts:st.ct?st.ctPts:0, ctName:st.ct?st.ctName:'', ppeokWin:false, ppeokNWin:false, giveup:!!st.giveup, score:st.score, go:st.go, shake:st.shake, bomb:st.bomb, 
     ppeoks: [], seated: actList(),
     losers:Object.keys(st.lo).map(function(i){ var o=st.lo[i]; return {idx:+i, pi:o.pi, gwang:o.gwang, meong:o.meong, gobak:o.gobak}; }),
     seon: curSeon(),
@@ -1727,13 +1728,14 @@ function renderSet(){
    '<p>2단계 점당 (원) / 몇 분까지</p><input type="number" id="st2" value="'+L.tiersOf(g)[1].ppp+'"> <input type="number" id="stm2" value="'+L.tiersOf(g)[1].min+'">'+
    '<p>3단계 점당 (원, 그 이후)</p><input type="number" id="st3" value="'+L.tiersOf(g)[2].ppp+'">'+
    '<p>총통 승 점수 (점)</p><input type="number" id="sct" value="'+(g.ctScore||10)+'">'+
+   '<p>총통 포기 진행 배수</p><select id="sgu" style="font-size:22px;padding:10px;width:100%;border-radius:10px"><option value="2" '+(g.giveupMult!==4?'selected':'')+'>2배 (폭탄)</option><option value="4" '+(g.giveupMult===4?'selected':'')+'>4배 (흔들기+폭탄)</option></select>'+
    '<button class="b2" onclick="saveSet()">저장</button>'+
    '<button class="b3" onclick="st.hid=0;view=\'hist\';render()">지난 정산 기록 보기</button>'+
    '<button class="b1" onclick="resetAll()">전체 초기화 (새 게임)</button>'+
    '<button class="b3" onclick="view=\'main\';render()">돌아가기</button></div>';
   app.innerHTML=h;
 }
-function saveSet(){ var p=L.unitAmt(+$('sp').value), c=+$('sct').value; if(!(p>0)) return alert('금액을 확인해 주세요'); if(!(c>0)) return alert('총통 점수를 확인해 주세요'); var t1=L.unitAmt(+$('st1').value),t2=L.unitAmt(+$('st2').value),t3=L.unitAmt(+$('st3').value),m1=+$('stm1').value,m2=+$('stm2').value; if(!(t1>0&&t2>0&&t3>0&&m1>0&&m2>m1)) return alert('시간대 금액과 분(2단계 분이 1단계보다 커야 해요)을 확인해 주세요'); snap(); g.tierOn=$('stier').checked; g.tiers=[{min:m1,ppp:t1},{min:m2,ppp:t2},{min:null,ppp:t3}]; g.ppp=p; if(g.tierOn&&L.syncPpp(g,Date.now())){} L.syncGwang(g); g.ctScore=c; view='main'; render(); }
+function saveSet(){ var p=L.unitAmt(+$('sp').value), c=+$('sct').value; if(!(p>0)) return alert('금액을 확인해 주세요'); if(!(c>0)) return alert('총통 점수를 확인해 주세요'); var t1=L.unitAmt(+$('st1').value),t2=L.unitAmt(+$('st2').value),t3=L.unitAmt(+$('st3').value),m1=+$('stm1').value,m2=+$('stm2').value; if(!(t1>0&&t2>0&&t3>0&&m1>0&&m2>m1)) return alert('시간대 금액과 분(2단계 분이 1단계보다 커야 해요)을 확인해 주세요'); snap(); g.tierOn=$('stier').checked; g.tiers=[{min:m1,ppp:t1},{min:m2,ppp:t2},{min:null,ppp:t3}]; g.ppp=p; if(g.tierOn&&L.syncPpp(g,Date.now())){} L.syncGwang(g); g.ctScore=c; g.giveupMult=+$('sgu').value===4?4:2; view='main'; render(); }
 function resetAll(){ if(!confirm('모든 기록을 지우고 새로 시작할까요? (정산 기록은 "지난 정산 기록"에 자동 저장돼요)')) return; if(!confirm('정말 지울까요?')) return; histSave(); g=null; prev=null; PA=null; UH=[]; RH=[]; LASTJ=null; HSKIP=false; localStorage.removeItem(KEY); try{ localStorage.removeItem(UKEY); }catch(e){} view='main'; render(); }
 
 function capNote(r){ return r.short ? '<br><span class="capnote" style="font-size:16px;color:#b35c00">실제 손익 '+W(r.rawNet)+' → 충전금액 '+W(r.invested)+'까지만 냄 (부족분 '+W(r.short)+' 안 냄'+((r.cutTo||[]).length?': '+r.cutTo.map(function(c){ return esc(g.players[c.i].name)+' '+W(c.amt); }).join(', ')+' 덜 받음':'')+')</span>' : (r.cut ? '<br><span class="capnote" style="font-size:16px;color:#b35c00">실제 손익 '+(r.rawNet>0?'+':'')+W(r.rawNet)+' → 마이너스로 받은 돈 중 못 받는 '+W(r.cut)+' 빼고</span>' : ''); }
