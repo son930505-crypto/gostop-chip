@@ -601,7 +601,7 @@ var L = (function(){
     var next = stt.level + 1, delta = Math.max(0, unitAmt(CHAIN_TOTAL[next] * ppp) - stt.paid);
     return {name:next===2?'2연뻑':'3연뻑', amt:delta, ready:delta>0, label:delta>0?'':'이미 받음'};
   }
-  // 끊긴 3번째 뻑: 앞서 받은 뻑 돈을 빼서, 남은 돈이 10점 x 점당이 되게 바로 맞춘다. 나가리·시드 상한 없음.
+  // 끊긴 3번째 뻑: 앞서 받은 뻑 돈을 빼서, 남은 돈이 10점 x 점당이 되게 바로 맞춘다. 나가리 배수는 안 곱함.
   function mbFinal3(g, i, now){
     var p = g.players[i]; if (!p) return {ok:false};
     if (mbHasFinal(g, i)) return {ok:true, pay:0, win:{score:0, yeon:false, final:true, show:FINAL3_PTS}, msg:p.name+' 님 최종3뻑은 이미 반영돼 있어요'};
@@ -1883,8 +1883,8 @@ function renderS3(){
   r.lines.forEach(function(x){
     var nm=esc(g.players[x.idx].name);
     var formula = x.gobakTo!==undefined ? '고박, 이긴 점수 '+W(x.share)+' x2 = <b>'+W(x.raw)+'</b>' : esc(x.formula).replace(/= ([^=]*)$/,'= <b>$1</b>');
-    var seedNote = x.capped ? '<br><span class="warn" id="balcap">잔액이 부족해서 '+W(x.pay)+'만 내요</span>' : '';
-    h+='<div class="calc">'+nm+': '+formula+seedNote+'</div>';
+    var balNote = x.capped ? '<br><span class="warn" id="balcap">잔액이 부족해서 '+W(x.pay)+'만 내요</span>' : '';
+    h+='<div class="calc">'+nm+': '+formula+balNote+'</div>';
   });
   h+='<p class="big">'+esc(g.players[r.winner].name)+' 받는 돈: '+W(r.total)+'</p>';
   var chk=r.lines.reduce(function(s,x){return s+x.pay;},0);
