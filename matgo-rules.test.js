@@ -242,4 +242,15 @@ seedSep.players[0].bal = 200000; seedSep.players[1].bal = 200000;
 L.mbonus(seedSep, 0, 'pk1'); L.mbonus(seedSep, 0, 'sep');
 assert(seedSep.players[0].bal===228000, '따로 14점은 시드 1만 밖');
 
+// 17) 새 게임 점당 기본. 저장된 게임의 점당·시간대는 그대로
+var ng = L.newGame(['준석','수현'], 100000);
+var ntr = L.tiersOf(ng);
+assert(ng.ppp===1500, '수동 점당 기본 1500 '+ng.ppp);
+assert(ntr[0].min===30 && ntr[0].ppp===1000 && ntr[1].min===90 && ntr[1].ppp===1500 && ntr[2].ppp===2000, '자동 1000→1500→2000');
+var kept = L.newGame(['준석','수현'], 100000, 2500);
+kept.tiers = [{min:10, ppp:2500},{min:20, ppp:3000},{min:null, ppp:4000}];
+kept = JSON.parse(JSON.stringify(kept));
+var ktr = L.tiersOf(kept);
+assert(kept.ppp===2500 && ktr[0].min===10 && ktr[0].ppp===2500 && ktr[1].ppp===3000 && ktr[2].ppp===4000, '저장값은 유지');
+
 console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);

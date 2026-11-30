@@ -120,11 +120,15 @@ var L = (function(){
   // 충전 버튼 금액 (고정): +1만원, +5만원, +10만원
   var CHARGE_AMTS = [10000, 50000, 100000];
   // limit = 기본 충전 금액(예전 데이터 호환용). 새 게임은 항상 모두 잔액 0원, 넣은 돈 0원에서 시작 (자동 충전 없음)
+  var DEFAULT_PPP = 1500;
+  var DEFAULT_TIERS = [{min:30, ppp:1000}, {min:90, ppp:1500}, {min:null, ppp:2000}];
   function newGame(names, limit, ppp){
     var st0 = 0;
+    ppp = unitAmt(ppp)>0 ? unitAmt(ppp) : DEFAULT_PPP;
     return { limit: limit, ppp: ppp, start: st0, nextMult: 1, round: 0, gwangpal: false, ctScore: 10, giveupMult: 2, gwangPrice: 1500, gwangPayer: 'noSeon',
       players: names.map(function(n){ return {name:n, bal:st0, charges:st0>0?1:0, invested:st0}; }),
-      log: [], chg: [], chgSeq: 0, tierOn: true, t0: null };
+      log: [], chg: [], chgSeq: 0, tierOn: true, t0: null,
+      tiers: DEFAULT_TIERS.map(function(x){ return {min:x.min, ppp:x.ppp}; }) };
   }
   // 마이너스 진행(JB): 판 도중 벌금·멍청이·광값으로 잔액이 0원 이하가 돼도 그 판은 끝까지 참여(g.neg). 판 반영 때 풀리고, 그때도 0원 이하면 오링
   function live(g, i){ var p = g.players[i]; return !!p && (p.bal > 0 || !!(g.neg||{})[i]); }
@@ -468,7 +472,7 @@ var L = (function(){
     return !!c && g.players[c.i] && (g.players[c.i].bal >= c.amt || (!!g.admin && g.players[c.i].bal > 0));
   }
   // ===== 시간대별 점당 자동 적용: 첫 충전 시각(g.t0) 기준. 기본 30분까지 1,000 → 1시간30분까지 1,500 → 이후 2,000. 판이 시작될 때(이번 판에 즉시 정산이 없을 때)만 바꿈 =====
-  function tiersOf(g){ var t = g.tiers, src = (t && t.length===3) ? t : [{min:30, ppp:1000}, {min:90, ppp:1500}, {min:null, ppp:2000}]; return src.map(function(x){ return {min:x.min, ppp:unitAmt(x.ppp)||500}; }); }
+  function tiersOf(g){ var t = g && g.tiers, src = (t && t.length===3) ? t : DEFAULT_TIERS; return src.map(function(x){ return {min:x.min, ppp:unitAmt(x.ppp)||500}; }); }
   function tierPpp(g, now){ if (g.tierOn!==true || !g.t0) return g.ppp; var m = (now - g.t0)/60000, t = tiersOf(g); return m < t[0].min ? t[0].ppp : (m < t[1].min ? t[1].ppp : t[2].ppp); }
   function nextTier(g, now){ if (g.tierOn!==true || !g.t0) return null; var m = (now - g.t0)/60000, t = tiersOf(g); if (m < t[0].min) return {left:Math.ceil(t[0].min-m), ppp:t[1].ppp}; if (m < t[1].min) return {left:Math.ceil(t[1].min-m), ppp:t[2].ppp}; return null; }
   function roundTouched(g){ return (g.pks||[]).some(function(x){ return x.r===g.round+1; }) || (g.mbs||[]).some(function(x){ return x.r===g.round+1; }) || (g.gwCur||[]).length>0; }
@@ -1387,6 +1391,7 @@ function RULES(){
  var ct = g ? (g.ctScore||10) : 10;
  return '<details><summary>룰 설명 (눌러서 보기)</summary>'+
  '<p><b>기본</b>: 한게임 신맞고 정식 룰이에요. 7점부터 날 수 있어요. 받는 돈 = 점수 x 점당 금액 x 배수.</p>'+
+ '<p><b>점당</b>: 새 게임에서 직접 정하면 기본 1,500원이에요. 시간대별 자동은 첫 충전부터 30분까지 1,000원, 1시간 30분까지 1,500원, 이후 2,000원이에요. 이미 저장된 게임은 그 게임의 금액을 그대로 써요.</p>'+
  '<p><b>고</b>: 고마다 +1점. 3고부터는 2배씩 (3고 (점수+3) x2, 4고 (점수+4) x4, 5고 (점수+5) x8).</p>'+
  '<p><b>배수</b>: 흔들기·폭탄은 한 번마다 2배. 피박·광박·멍박은 각 2배. 고박(고 하고 짐)은 이긴 점수의 2배를 한 번만 내요. 그다음 시드머니 상한입니다.</p>'+
  '<p><b>나가리</b>: 돈은 안 오가고, 다음 판이 2배예요. 또 나가리면 또 2배 (최대 8배). 이 배수는 총통 승리에만 곱해요.</p>'+
@@ -1427,8 +1432,8 @@ function start(){
   for (var i=0;i<n;i++){ var v=$('nm'+i).value.trim()||((i+1)+'번'); names.push(v); }
   var ppp=+$('ppp').value, auto=$('tieron').checked;
   if (!auto && !(ppp>0)) return alert('금액을 확인해 주세요');
-  if (!auto) ppp=L.unitAmt(ppp)||500;
-  g=L.newGame(names, 100000, auto ? 1500 : ppp); g.tierOn=auto; if (auto){ g.ppp=L.tiersOf(g)[0].ppp; PA=null; } g.handMark={bal:g.players.map(function(p){return p.bal;}), chg:0}; prev=null; view='main'; st={}; render();
+  ppp=L.unitAmt(ppp)||1500;
+  g=L.newGame(names, 100000, ppp); g.tierOn=auto; if (auto) PA=null; g.handMark={bal:g.players.map(function(p){return p.bal;}), chg:0}; prev=null; view='main'; st={}; render();
 }
 
 function orderNote(){
@@ -1906,6 +1911,7 @@ function renderLog(){
 function renderSet(){
   var h='<div class="box"><h2>설정</h2><p>1점당 금액 (원)</p><input type="number" id="sp" value="'+g.ppp+'">'+
    '<label class="ck"><input type="checkbox" id="stier" '+(g.tierOn===true?'checked':'')+'>시간대별 점당 자동 (첫 충전 시각 기준, 판이 시작될 때 적용)</label>'+
+   '<p class="note" id="pppdef">새 게임 기본: 직접 정하면 1,500원. 자동은 1,000원 → 1,500원 → 2,000원 (30분, 1시간 30분). 저장된 게임은 자기 금액을 유지해요.</p>'+
    '<p>1단계 점당 (원) / 몇 분까지</p><input type="number" id="st1" value="'+L.tiersOf(g)[0].ppp+'"> <input type="number" id="stm1" value="'+L.tiersOf(g)[0].min+'">'+
    '<p>2단계 점당 (원) / 몇 분까지</p><input type="number" id="st2" value="'+L.tiersOf(g)[1].ppp+'"> <input type="number" id="stm2" value="'+L.tiersOf(g)[1].min+'">'+
    '<p>3단계 점당 (원, 그 이후)</p><input type="number" id="st3" value="'+L.tiersOf(g)[2].ppp+'">'+
