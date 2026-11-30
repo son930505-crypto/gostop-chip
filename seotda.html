@@ -460,9 +460,23 @@ function settleTransfers(names,nets){
 function capNets(names,chips,startC,chipWon){
   var rows=names.map(function(n){var c=chips[n]||0,raw=(c-startC)*chipWon;return {n:n,raw:raw,net:raw,short:0,cut:0,cutTo:[]};});
   var shortT=0;
+  function addCut(d,name,amt){ var x=d.cutTo.filter(function(c){return c.n===name;})[0]; if(x) x.amt+=amt; else d.cutTo.push({n:name,amt:amt}); }
   rows.forEach(function(d){ if(!(d.net< -startC*chipWon)) return; var S=-d.net-startC*chipWon; d.short=S; d.net=-startC*chipWon; shortT+=S;
-    var cr=rows.filter(function(r){return r.net>0;}), tot=cr.reduce(function(a,r){return a+r.net;},0), use=Math.min(S,tot), left=use;
-    cr.forEach(function(r,k){ var a=k===cr.length-1?left:Math.floor(use*r.net/tot); a=Math.min(a,left,r.net); if(a>0){ r.net-=a; r.cut+=a; left-=a; d.cutTo.push({n:r.n,amt:a}); } }); });
+    var left=S, guard=0;
+    while(left>0 && guard++<8){
+      var cr=rows.filter(function(r){return r.net>0;}); if(!cr.length) break;
+      var tot=cr.reduce(function(a,r){return a+r.net;},0), use=Math.min(left,tot), moved=0;
+      cr.forEach(function(r,k){
+        var room=left-moved; if(room<=0||r.net<=0) return;
+        var a=k===cr.length-1?room:Math.floor(use*r.net/tot);
+        if(a<=0) a=Math.min(1,room,r.net);
+        a=Math.min(a,room,r.net);
+        if(a>0){ r.net-=a; r.cut+=a; moved+=a; addCut(d,r.n,a); }
+      });
+      if(!moved) break;
+      left-=moved;
+    }
+  });
   return {rows:rows,shortTotal:shortT};
 }
 if(typeof module!=='undefined') module.exports={capNets:capNets,settleTransfers:settleTransfers,KUT_EX:KUT_EX,KUT_NAME:KUT_NAME,DECK:DECK,evalHand:evalHand,resolve:resolve,combos3:combos3,handTable:handTable,handChoices:handChoices,GAME_TYPES:GAME_TYPES};
@@ -502,18 +516,33 @@ var KEY='seotda_v1';
 var S=null; // {players:[name], type, opt:{mid,sp,mungJang}, seonRule, seon:name, rounds:[]}
 var draft={names:['','','',''],type:'t3all'};
 function load(){try{S=JSON.parse(localStorage.getItem(KEY));}catch(e){S=null;}
-  if(S&&S.type==='t3kta'){ S.type='t3kkut'; S.opt=S.opt||{}; S.opt.tt=false; S.opt.mid=true; S.opt.sp=true; save(); }
-  if(S&&S.opt&&S.opt.tt===undefined) S.opt.tt=GAME_TYPES[S.type]?GAME_TYPES[S.type].tt:true;
-  if(S&&!GAME_TYPES[S.type]) S.type='t3all';
-  if(S&&S.players){ if(!S.chips) S.chips=initChips(S.players,null);
-    S.players.forEach(function(n){if(S.chips[n]==null)S.chips[n]=START_CHIPS;});
-    if(!S.bet) startHand(); }}
+  if(!S||typeof S!=='object'||!Array.isArray(S.players)||S.players.length<2){S=null;return;}
+  var seen={};
+  S.players=S.players.map(function(n,i){ var s=String(n==null?'':n).trim()||('참가자 '+(i+1)); if(seen[s]) s=s+' '+(i+1); seen[s]=1; return s; });
+  if(S.type==='t3kta'){ S.type='t3kkut'; }
+  if(!GAME_TYPES[S.type]) S.type='t3all';
+  if(!S.opt||typeof S.opt!=='object') S.opt={};
+  var base=GAME_TYPES[S.type];
+  if(S.opt.tt===undefined) S.opt.tt=base.tt;
+  if(S.opt.mid===undefined) S.opt.mid=base.mid;
+  if(S.opt.sp===undefined) S.opt.sp=base.sp;
+  if(!Array.isArray(S.rounds)) S.rounds=[];
+  if(!S.seonRule) S.seonRule='winner';
+  if(S.players.indexOf(S.seon)<0) S.seon=S.players[0];
+  if(!S.chips||typeof S.chips!=='object') S.chips=initChips(S.players,null);
+  S.players.forEach(function(n){ var c=S.chips[n]; if(c==null||!isFinite(+c)) S.chips[n]=START_CHIPS; else S.chips[n]=+c; });
+  if(!(S.bet&&S.bet.contrib&&S.bet.inPlay&&S.bet.street&&typeof S.bet.pot==='number'&&S.bet.phase)) S.bet=null;
+  if(!S.bet) startHand(); }
 function save(){localStorage.setItem(KEY,JSON.stringify(S));}
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function $(id){return document.getElementById(id);}
 
 /* ---------- 칩 · 베팅 ---------- */
 var CHIP_WON=1000, START_CHIPS=50, HAKGYO=1;
+var tapUntil=0, inAction=false;
+function tapOk(){ if(inAction) return true; var t=Date.now(); if(t<tapUntil) return false; tapUntil=t+450; return true; }
+function beginAct(){ if(!tapOk()) return false; inAction=true; return true; }
+function endAct(){ inAction=false; }
 function won(n){return (n*CHIP_WON).toLocaleString('ko-KR')+'원';}
 function chipTxt(n){return n+'개('+won(n)+')';}
 function chipsOf(n){return (S.chips&&S.chips[n])||0;}
@@ -612,32 +641,38 @@ function endBetting(auto){
 function betCheck(){
   var n=S.bet&&S.bet.current; if(!n||S.bet.phase!=='betting') return;
   if(S.bet.maxStreet>0&&!S.admin) return alert('이미 베팅이 있어서 체크할 수 없어요');
+  if(!beginAct()) return;
   var forced=S.bet.maxStreet>0&&callAmt(n)>0;
-  snapBet();
+  try{ snapBet();
   S.bet.acted[n]=true;
   S.bet.log=n+' 체크'+(forced?' (관리자: 콜 없이 넘김)':'');
   afterAction(); save(); renderDash();
+  } finally { endAct(); }
 }
 function betCall(){
   var n=S.bet&&S.bet.current; if(!n||S.bet.phase!=='betting') return;
   var need=callAmt(n); if(need<=0) return alert('맞출 금액이 없어요. 체크를 누르세요');
-  snapBet();
+  if(!beginAct()) return;
+  try{ snapBet();
   var got=pay(n,need);
   S.bet.acted[n]=true;
   S.bet.log=n+' 콜 '+chipTxt(got)+(S.bet.allIn[n]?' (올인)':'');
   afterAction(); save(); renderDash();
+  } finally { endAct(); }
 }
 function betHalf(){
   var n=S.bet&&S.bet.current; if(!n||S.bet.phase!=='betting') return;
   var plan=halfPlan(n);
   if(plan.total<=0&&(S.chips[n]||0)<=0) return;
-  snapBet();
+  if(!beginAct()) return;
+  try{ snapBet();
   var c=pay(n,callAmt(n));
   var e=pay(n,Math.ceil(S.bet.pot/2));
   if(e>0){ S.bet.maxStreet=S.bet.street[n]; resetActedExcept(n); }
   else S.bet.acted[n]=true;
   S.bet.log=n+' 하프 콜 '+chipTxt(c)+' +추가 '+chipTxt(e)+(S.bet.allIn[n]?' (올인)':'');
   afterAction(); save(); renderDash();
+  } finally { endAct(); }
 }
 function raiseMax(n){
   var need=callAmt(n);
@@ -669,30 +704,36 @@ function betRaise(extraN){
   var maxE=raiseMax(n);
   if(maxE<=0) return alert('추가로 걸 칩이 없어요');
   if(extraN>maxE) extraN=maxE;
-  snapBet();
+  if(!beginAct()) return;
+  try{ snapBet();
   var c=pay(n,callAmt(n));
   var e=pay(n,extraN);
   if(e>0){ S.bet.maxStreet=S.bet.street[n]; resetActedExcept(n); }
   else S.bet.acted[n]=true;
   S.bet.log=n+' 레이즈 콜 '+chipTxt(c)+' +추가 '+chipTxt(e)+(S.bet.allIn[n]?' (올인)':'');
   afterAction(); save(); renderDash();
+  } finally { endAct(); }
 }
 function betDie(){
   var n=S.bet&&S.bet.current; if(!n||S.bet.phase!=='betting') return;
-  snapBet();
+  if(!beginAct()) return;
+  try{ snapBet();
   S.bet.inPlay[n]=false;
   S.bet.acted[n]=true;
   S.bet.log=n+' 다이';
   afterAction(); save(); renderDash();
+  } finally { endAct(); }
 }
 function undoBet(){
   if(!S.bet||!S.bet.history||!S.bet.history.length) return alert('취소할 행동이 없어요');
-  var s=S.bet.history.pop();
+  if(!beginAct()) return;
+  try{ var s=S.bet.history.pop();
   var hist=S.bet.history;
   S.chips=s.chips;
   S.bet=s.bet;
   S.bet.history=hist;
   save(); renderDash();
+  } finally { endAct(); }
 }
 function onPlayerTap(i){
   if(S.bet&&S.bet.phase==='betting'&&!S.admin) return;
@@ -759,10 +800,16 @@ function startGame(){
   var rounds=keep?S.rounds:[];
   var samePlayers=keep&&S.players&&S.players.length===names.length&&S.players.every(function(n,i){return n===names[i];});
   if(keep&&S.bet&&!samePlayers) refundCurrentHand();
-  var prevChips=S&&S.chips, prevBet=keep&&samePlayers?S.bet:null, started=(keep&&S.started)?S.started:Date.now();
+  var prevChips=S&&S.chips, oldNames=S&&S.players, prevBet=keep&&samePlayers?S.bet:null, started=(keep&&S.started)?S.started:Date.now();
+  var chips={};
+  names.forEach(function(n,i){
+    if(keep&&prevChips&&prevChips[n]!=null) chips[n]=prevChips[n];
+    else if(keep&&oldNames&&prevChips&&oldNames[i]!=null&&prevChips[oldNames[i]]!=null&&names.indexOf(oldNames[i])<0) chips[n]=prevChips[oldNames[i]];
+    else chips[n]=START_CHIPS;
+  });
   S={players:names,type:draft.type,opt:{tt:$('o_tt').checked,mid:$('o_mid').checked,sp:$('o_sp').checked,mungJang:$('o_mj').checked},
      seonRule:$('seonRule').value,seon:$('firstSeon').value,rounds:rounds,started:started,
-     chips:initChips(names,keep?prevChips:null),bet:prevBet||null};
+     chips:chips,bet:prevBet||null};
   if(names.indexOf(S.seon)<0) S.seon=names[0];
   if(!S.bet) startHand();
   draft.editing=false; save(); showDash();
@@ -834,7 +881,9 @@ function nextSeon(winner){
   return S.seon;
 }
 function record(winner,handKey,handName,replay,auto){
-  var chipsBeforePayout=copyObj(S.chips);
+  if(!S) return;
+  if(!beginAct()) return;
+  try{ var chipsBeforePayout=copyObj(S.chips);
   var betAtEnd=S.bet?copyObj(S.bet):null;
   if(betAtEnd) betAtEnd.history=(S.bet.history||[]).slice();
   var potWon=0;
@@ -845,14 +894,16 @@ function record(winner,handKey,handName,replay,auto){
   if(winner) S.seon=nextSeon(winner);
   startHand();
   save(); closeM(); renderDash();
+  } finally { endAct(); }
 }
 function undo(){
   var r=S.rounds[S.rounds.length-1]; if(!r) return;
   if(!confirm(r.no+'판 기록('+(r.winner?r.winner+' 승':'재경기')+')을 지울까요?')) return;
   refundCurrentHand();
-  S.rounds.pop(); S.seon=r.seonBefore;
+  S.rounds.pop(); S.seon=r.seonBefore||S.seon;
   if(r.chipsBeforePayout) S.chips=copyObj(r.chipsBeforePayout);
-  if(r.betAtEnd){ S.bet=r.betAtEnd; if(!S.bet.history) S.bet.history=[]; }
+  else if(r.winner&&r.pot&&S.chips){ S.chips[r.winner]=Math.max(0,(S.chips[r.winner]||0)-r.pot); }
+  if(r.betAtEnd&&r.betAtEnd.contrib&&r.betAtEnd.inPlay){ S.bet=r.betAtEnd; if(!S.bet.history) S.bet.history=[]; }
   else startHand();
   save(); renderDash();
 }
@@ -936,6 +987,9 @@ function closeSession(){
 function showView(id){['start','dash','sumv','histv'].forEach(function(v){$(v).classList.toggle('hide',v!==id);}); window.scrollTo(0,0);}
 function rlStyle(n){var c=n<=24?1:n<=52?2:n<=84?3:4, f=[2.1,1.85,1.55,1.3][c-1]; return 'column-count:'+c+';column-width:auto;font-size:'+f+'vh';}
 function showSummary(ss,mode){
+  if(!ss) return;
+  if(!Array.isArray(ss.players)) ss.players=[];
+  if(!Array.isArray(ss.rounds)) ss.rounds=[];
   var real=ss.rounds.filter(function(r){return r.winner;}).length, rep=ss.rounds.length-real;
   var rank=ss.players.map(function(n){return {n:n,w:ss.rounds.filter(function(r){return r.winner===n;}).length};}).sort(function(a,b){return b.w-a.w;});
   var pr=null,place=0;
@@ -976,6 +1030,7 @@ function showHist(){
   closeM();
   var h=histGet();
   var rows=h.map(function(ss){
+    if(!ss||!Array.isArray(ss.players)||!Array.isArray(ss.rounds)) return '';
     var real=ss.rounds.filter(function(r){return r.winner;}).length;
     var best=ss.players.map(function(n){return {n:n,w:ss.rounds.filter(function(r){return r.winner===n;}).length};}).sort(function(a,b){return b.w-a.w;})[0];
     return '<div class="hr"><button class="hopen" onclick="openHist('+ss.id+')"><b>'+ss.no+'회차</b><span>'+fDate(ss.start)+'</span><span>'+esc(ss.typeName)+'</span><span>'+ss.rounds.length+'판 (재경기 '+(ss.rounds.length-real)+')</span><span>'+fDur(ss.end-ss.start)+'</span><span>최다승 '+(best&&best.w?esc(best.n)+' '+best.w+'승':'-')+'</span></button><button class="hdel" onclick="histDel('+ss.id+')">삭제</button></div>';}).join('');
