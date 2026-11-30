@@ -171,7 +171,7 @@ var L = (function(){
     });
     return out;
   }
-  // 시드머니 = 그 사람의 첫 충전. 나중에 더 충전해도 한 판 상한은 올라가지 않음 (고스톱과 같음).
+  // 첫 충전 금액. 맞고 판 점수·고박은 이 금액으로 자르지 않는다 (잔액만 본다).
   function chargeCap(g, i){
     var best = null;
     (g.chg||[]).forEach(function(c){ if (!c || c.i!==i || !(+c.amt>0)) return; if (!best || (+c.id||0)<(+best.id||0)) best = c; });
@@ -181,9 +181,6 @@ var L = (function(){
   }
   function capScoreRaw(g, x){
     if (x.raw>0) x.raw = round500(x.raw);
-    var cap = chargeCap(g, x.idx);
-    x.maximCap = cap;
-    if (x.raw > cap){ x.formula = (x.formula?x.formula+', ':'')+'맥심 '+won(cap); x.raw = cap; x.maxim = true; }
   }
   function oweRec(g, rec, sign){ (rec && rec.over || []).forEach(function(x){ if (!g.owe) g.owe = {}; var m = g.owe[x.f] = g.owe[x.f] || {}; m[x.t] = (m[x.t]||0) + sign*x.a; if (m[x.t]<=0) delete m[x.t]; if (!Object.keys(m).length) delete g.owe[x.f]; }); if (g.owe && !Object.keys(g.owe).length) delete g.owe; }
   function active(g, i){ return live(g, i); }
@@ -284,7 +281,7 @@ var L = (function(){
     return {score:base+go, mul: go>=3 ? Math.pow(2, go-2) : 1};
   }
   // opt: {score, go, shake(흔들기 횟수), bomb(폭탄 횟수), losers:[{idx, pi, gwang, meong, gobak}]}
-  // 총통 승: 정해진 점수(기본 10점) x 점당 금액. 나가리 배수는 이 점수에 한 번 곱한 뒤 시드 상한. 뻑으로 이미 오간 돈에는 안 곱함.
+  // 총통 승: 정해진 점수(기본 10점) x 점당 금액. 나가리 배수는 이 점수에 한 번 곱한 뒤 잔액까지만. 뻑으로 이미 오간 돈에는 안 곱함.
   function chongtongRound(g, winner, opt){
     var pnw = !!opt.ppeokNWin && !opt.ppeokWin, pw = !!opt.ppeokWin || pnw, sc = opt.ctPts>0 ? opt.ctPts : (pnw ? ppeokNPts(g, 3) : (opt.ppeokWin ? ppeokPoints(g, 3) : (g.ctScore||10)));
     var nm = g.nextMult||1;
@@ -375,7 +372,7 @@ var L = (function(){
       if (l.gobak){ raw = share * 2; formula += ', x2(고박) = '+won(raw); }
       return { idx:l.idx, score:gs.score, mult:m, parts:f.map(function(x){return x[1]+' x'+x[0];}), formula:formula, raw: raw, share: l.gobak?share:undefined, gobakTo: l.gobak?l.idx:undefined };
     });
-    // 고박: 이긴 점수의 2배만 한 번. 다른 사람 몫을 더 얹거나 2배를 두 번 곱하지 않음. 그 다음 시드 상한.
+    // 고박: 이긴 점수의 2배만 한 번. 다른 사람 몫을 더 얹거나 2배를 두 번 곱하지 않음. 잔액까지만 냄.
     lines.forEach(function(x){ capScoreRaw(g, x); });
     lines.forEach(function(x){
       var b = floor500(Math.max(0, g.players[x.idx].bal));
@@ -385,13 +382,10 @@ var L = (function(){
     var res = { winner:winner, lines:lines, total: lines.reduce(function(s,x){return s+x.pay;},0) };
     res.gwang = gwangCalc(g, res, opt.gwangs, opt.seon); res.ppeok = ppeokCalc(g, res, opt.ppeoks, opt.seated); return res;
   }
-  // 점수·고박으로 빠지는 돈은 그 사람의 시드(첫 충전)와 지금 잔액 중 적은 쪽을 넘지 않는다.
-  // 계산값이 시드보다 커도 잔액을 0으로 만들지 않고, 남는 돈이 있으면 게임은 계속된다.
+  // 점수·고박으로 빠지는 돈은 계산된 금액 그대로다. 지금 잔액보다 많으면 잔액만 낸다.
   function limitScorePay(g, idx, want){
-    var cap = chargeCap(g, idx);
     var have = floor500(Math.max(0, g.players[idx] ? g.players[idx].bal : 0));
     var pay = floor500(Math.max(0, want||0));
-    if (pay > cap) pay = cap;
     if (pay > have) pay = have;
     return pay;
   }
@@ -1404,15 +1398,15 @@ function RULES(){
  '<p><b>기본</b>: 한게임 신맞고 정식 룰이에요. 7점부터 날 수 있어요. 받는 돈 = 점수 x 점당 금액 x 배수.</p>'+
  '<p><b>점당</b>: 새 게임에서 직접 정하면 기본 1,500원이에요. 시간대별 자동은 첫 충전부터 30분까지 1,000원, 1시간 30분까지 1,500원, 이후 2,000원이에요. 이미 저장된 게임은 그 게임의 금액을 그대로 써요.</p>'+
  '<p><b>고</b>: 고마다 +1점. 3고부터는 2배씩 (3고 (점수+3) x2, 4고 (점수+4) x4, 5고 (점수+5) x8).</p>'+
- '<p><b>배수</b>: 흔들기·폭탄은 한 번마다 2배. 피박·광박·멍박은 각 2배. 고박(고 하고 짐)은 이긴 점수의 2배를 한 번만 내요. 그다음 시드머니 상한입니다.</p>'+
+ '<p><b>배수</b>: 흔들기·폭탄은 한 번마다 2배. 피박·광박·멍박은 각 2배. 고박(고 하고 짐)은 이긴 점수의 2배를 한 번만 내요. 잔액보다 크면 있는 만큼만 내요.</p>'+
  '<p><b>나가리</b>: 돈은 안 오가고, 다음 판이 2배예요. 또 나가리면 또 2배 (최대 8배). 이 배수는 총통 승리에만 곱해요.</p>'+
- '<p><b>총통</b>: 같은 월 4장이면 '+ct+'점으로 바로 이겨요. 나가리 배수가 있으면 그 점수에 곱한 뒤 시드머니 상한을 탑니다. 끝나면 배수는 1로 돌아가요.</p>'+
+ '<p><b>총통</b>: 같은 월 4장이면 '+ct+'점으로 바로 이겨요. 나가리 배수가 있으면 그 점수에 곱해요. 잔액보다 크면 있는 만큼만 내요. 끝나면 배수는 1로 돌아가요.</p>'+
  '<p><b>뻑·따닥</b>: 버튼 금액이 그 순간 잔액으로 옮겨요. 판 점수에는 더하지 않아요. 첫뻑은 7점, 이어서 연뻑은 누적 14점(차액 7점), 한 번 더 누르면 누적 28점(차액 14점)이에요. 연뻑을 끊고 다시 한 뻑은 따로 뻑(연뻑 아님)이에요. 두 번째 따로 뻑은 7점(첫뻑과 같음, 합 14점)이고, 세 번째는 최종3뻑 '+L.final3Pts()+'점으로 맞춰요. 첫따닥은 7점 한 번. 잔액이 모자라면 500원 단위로 있는 만큼만 내요.</p>'+
- '<p><b>3뻑</b>: 끊긴 3번째 뻑은 최종3뻑 '+L.final3Pts()+'점이에요. 따로 뻑을 누르는 순간 앞서 받은 뻑 돈을 빼서 '+L.final3Pts()+'점 돈만 남기고, 판이 끝나요. 판 점수 정산·나가리·시드 상한은 없어요. 연속 3연뻑은 이미 빠진 28점이 전부라서 추가 점수가 없고, 나가리 배수는 다음 판에 남아요.</p>'+
+ '<p><b>3뻑</b>: 끊긴 3번째 뻑은 최종3뻑 '+L.final3Pts()+'점이에요. 따로 뻑을 누르는 순간 앞서 받은 뻑 돈을 빼서 '+L.final3Pts()+'점 돈만 남기고, 판이 끝나요. 판 점수 정산과 나가리 배수는 없어요. 연속 3연뻑은 이미 빠진 28점이 전부라서 추가 점수가 없고, 나가리 배수는 다음 판에 남아요.</p>'+
  '<p style="font-size:12px;color:#888">패 그림: Wikimedia Commons Hwatu (CC BY-SA 4.0)</p>'+
  '<p><b>충전</b>: 모두 0원으로 시작해요. 카드의 +1만원·+5만원·+10만원으로 충전해요.</p>'+
  '<p><b>선</b>: 이긴 사람이 다음 판 선이에요. 나가리면 그대로예요.</p>'+
- '<p><b>금액 단위</b>: 정산·분배·뻑·따닥은 500원 단위예요. 한 판에 점수·고박으로 내는 돈은 그 사람의 시드머니(첫 충전 금액)까지예요. 나중에 더 충전해도 이 상한은 안 올라가요. 잔액이 시드보다 적으면 잔액까지만 내요. 뻑·따닥 돈은 그 상한에 넣지 않아요.</p>'+
+ '<p><b>금액 단위</b>: 정산·분배·뻑·따닥은 500원 단위예요. 한 판에 점수·고박으로 내는 돈은 계산된 금액 그대로예요. 잔액이 적으면 잔액만 내고, 잔액을 모두 내면 올인으로 정산해요. 뻑·따닥은 점수와 따로, 있는 만큼만 움직여요.</p>'+
  '<p><b>잔액 한도</b>: 판 점수와 뻑·따닥은 자기 잔액보다 많이 낼 수 없어요. 최종 정산에서는 넣은 돈까지만 내요. 못 낸 부족분은 그 사람에게서 돈을 받은 사람들이 받은 비율대로 나눠 메워요.</p>'+
  SHAREHELP+'</details>';
 }
@@ -1888,8 +1882,8 @@ function renderS3(){
   var r=curRes(), title=st.ctName||r.ctName, h='<div class="box"><h2>'+(title?title+': 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>';
   r.lines.forEach(function(x){
     var nm=esc(g.players[x.idx].name);
-    var formula = x.gobakTo!==undefined ? '고박, 이긴 점수 '+W(x.share)+' x2'+(x.maxim ? ' = '+W(x.share*2)+' → 맥심 <b>'+W(x.raw)+'</b>' : ' = <b>'+W(x.raw)+'</b>') : esc(x.formula).replace(/= ([^=]*)$/,'= <b>$1</b>');
-    var seedNote = x.maxim && !x.capped ? '<br><span class="warn" id="seedcap">시드머니 최대 '+W(x.pay)+'만 내요</span>' : (x.maxim && x.capped ? '<br><span class="warn">시드머니 최대 '+W(x.maximCap)+', 잔액이 부족해서 '+W(x.pay)+'만 내요</span>' : (x.capped?'<br><span class="warn">잔액이 부족해서 '+W(x.pay)+'만 내요</span>':''));
+    var formula = x.gobakTo!==undefined ? '고박, 이긴 점수 '+W(x.share)+' x2 = <b>'+W(x.raw)+'</b>' : esc(x.formula).replace(/= ([^=]*)$/,'= <b>$1</b>');
+    var seedNote = x.capped ? '<br><span class="warn" id="balcap">잔액이 부족해서 '+W(x.pay)+'만 내요</span>' : '';
     h+='<div class="calc">'+nm+': '+formula+seedNote+'</div>';
   });
   h+='<p class="big">'+esc(g.players[r.winner].name)+' 받는 돈: '+W(r.total)+'</p>';
@@ -1909,8 +1903,7 @@ function applyIt(){
   finishHand(beforeB);
   delete g.evNow; delete g.evMin; delete g.evPending;
   st={}; view='main';
-  // 한 판 점수 돈이 시드(첫 충전, 보통 10만 원)를 넘어도 정산 화면으로 넘기지 않는다.
-  // 잔액이 실제로 0원인 사람만 올인이고, 그때만 게임을 멈춘다.
+  // 계산된 돈을 잔액 안에서 낸 뒤, 잔액이 0원인 사람만 올인이다. 그때만 정산 화면으로 넘긴다.
   var ai=L.allIn(g); if (ai.length){ render(); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; } render();
 }
 
