@@ -479,7 +479,41 @@ function capNets(names,chips,startC,chipWon){
   });
   return {rows:rows,shortTotal:shortT};
 }
-if(typeof module!=='undefined') module.exports={capNets:capNets,settleTransfers:settleTransfers,KUT_EX:KUT_EX,KUT_NAME:KUT_NAME,DECK:DECK,evalHand:evalHand,resolve:resolve,combos3:combos3,handTable:handTable,handChoices:handChoices,GAME_TYPES:GAME_TYPES};
+/* 한게임 섯다: 올인한 사람은 자신이 맞춘 금액까지만 가져간다. 더 건 돈은 끝까지 남은 사람끼리의 사이드 판돈. */
+function sidePots(bet){
+  if(!bet||!bet.contrib) return [];
+  var names=[], levels=[];
+  Object.keys(bet.contrib).forEach(function(n){
+    var c=bet.contrib[n]||0;
+    if(c>0){ names.push(n); if(levels.indexOf(c)<0) levels.push(c); }
+  });
+  levels.sort(function(a,b){return a-b;});
+  var pots=[], prev=0;
+  levels.forEach(function(lv){
+    var layer=lv-prev; if(!(layer>0)) return;
+    var inLayer=names.filter(function(n){ return (bet.contrib[n]||0)>=lv; });
+    var eligible=inLayer.filter(function(n){ return bet.inPlay && bet.inPlay[n]; });
+    pots.push({level:lv, amount:layer*inLayer.length, eligible:eligible});
+    prev=lv;
+  });
+  return pots;
+}
+function splitPots(bet, winner){
+  var pay={}, pending=[];
+  sidePots(bet).forEach(function(p){
+    if(!(p.amount>0)) return;
+    if(winner && p.eligible.indexOf(winner)>=0) pay[winner]=(pay[winner]||0)+p.amount;
+    else if(p.eligible.length===1){ var o=p.eligible[0]; pay[o]=(pay[o]||0)+p.amount; }
+    else if(p.eligible.length>1) pending.push({amount:p.amount, eligible:p.eligible.slice()});
+    else {
+      var live=[]; Object.keys(bet.inPlay||{}).forEach(function(n){ if(bet.inPlay[n]) live.push(n); });
+      var recv=(winner&&bet.inPlay&&bet.inPlay[winner])?winner:live[0];
+      if(recv) pay[recv]=(pay[recv]||0)+p.amount;
+    }
+  });
+  return {pay:pay, pending:pending};
+}
+if(typeof module!=='undefined') module.exports={capNets:capNets,settleTransfers:settleTransfers,sidePots:sidePots,splitPots:splitPots,KUT_EX:KUT_EX,KUT_NAME:KUT_NAME,DECK:DECK,evalHand:evalHand,resolve:resolve,combos3:combos3,handTable:handTable,handChoices:handChoices,GAME_TYPES:GAME_TYPES};
 //LOGIC-END
 
 /* 실사 화투 (Wikimedia Commons 'Hwatu' 세트, CC BY-SA 4.0) */
@@ -563,10 +597,18 @@ function refundCurrentHand(){
   S.bet=null;
 }
 function startHand(){
-  var carry=(S.bet&&S.bet.pot)||0;
+  if(!S.chips) S.chips=initChips(S.players,null);
+  var can=S.players.filter(function(n){ return (S.chips[n]||0)>0; });
+  if(can.length<2){
+    var zc={},zs={},zi={},za={},zd={};
+    S.players.forEach(function(n){ zs[n]=0; zd[n]=false; zc[n]=0; zi[n]=false; za[n]=(S.chips[n]||0)<=0; });
+    S.bet={pot:0,contrib:zc,street:zs,inPlay:zi,allIn:za,acted:zd,maxStreet:0,current:null,phase:'wait',history:[],
+      log:can.length===1?(can[0]+' 님만 칩이 남아서 판을 열 수 없어요. 칩이 0개인 사람은 이번 판에 못 들어가요'):'칩이 있는 사람이 없어요'};
+    return;
+  }
+  var carry=(S.bet&&S.bet.phase!=='wait'&&S.bet.pot)||0;
   var contrib={},street={},inPlay={},allIn={},acted={};
   var pot=carry;
-  if(!S.chips) S.chips=initChips(S.players,null);
   S.players.forEach(function(n){
     street[n]=0; acted[n]=false; contrib[n]=0; inPlay[n]=false; allIn[n]=false;
     if(S.chips[n]==null) S.chips[n]=START_CHIPS;
@@ -736,10 +778,10 @@ function undoBet(){
   } finally { endAct(); }
 }
 function onPlayerTap(i){
-  if(S.bet&&S.bet.phase==='betting'&&!S.admin) return;
+  if(S.bet&&(S.bet.phase==='betting'||S.bet.phase==='wait')&&!S.admin) return;
   if(S.bet&&S.bet.phase==='showdown'&&!S.admin){
     var name=S.players[i];
-    if(S.bet.inPlay&&!S.bet.inPlay[name]) return alert('다이한 사람은 이길 수 없어요');
+    if(S.bet.inPlay&&!S.bet.inPlay[name]) return alert((S.chips[name]||0)<=0?'칩이 없어서 이번 판에 못 들어가요':'다이한 사람은 이길 수 없어요');
   }
   openWin(i);
 }
@@ -756,7 +798,8 @@ function renderBetBar(){
   var canDi=!!showActs;
   var canUndo=!!(b.history&&b.history.length);
   var turn=showActs?('<div class="betturn">차례 <b>'+esc(n)+'</b>'+(need>0?' · 콜 '+chipTxt(need):' · 체크 가능')+'</div>'):
-           (b.phase==='showdown'?'<div class="betmsg">베팅 끝 · 이긴 사람을 탭하세요</div>':'');
+           (b.phase==='showdown'?'<div class="betmsg">베팅 끝 · 이긴 사람을 탭하세요</div>':
+           (b.phase==='wait'?'<div class="betmsg" id="waitmsg">'+esc(b.log||'칩이 있는 사람이 부족해요')+'</div>':''));
   var acts=showActs?('<div class="betacts">'+
     '<button class="ba ck" '+(canCk?'':'disabled')+' onclick="betCheck()">체크</button>'+
     '<button class="ba cl" '+(canCl?'':'disabled')+' onclick="betCall()">콜'+(need>0?' · '+need+'개':'')+'</button>'+
@@ -840,12 +883,15 @@ function renderDash(){
     var my=S.rounds.map(function(r){return r.winner===name?'<i>'+esc(r.handName||'승')+'</i>':null;}).filter(Boolean).slice(-4).reverse().join('');
     var w=wins(name), rr=realRounds();
     var isTurn=S.bet&&S.bet.phase==='betting'&&S.bet.current===name;
-    var folded=S.bet&&S.bet.inPlay&&!S.bet.inPlay[name];
-    var allin=S.bet&&S.bet.allIn&&S.bet.allIn[name]&&!folded;
+    var inHand=S.bet&&S.bet.inPlay&&S.bet.inPlay[name];
+    var broke=S.bet&&!inHand&&(chipsOf(name)<=0);
+    var folded=S.bet&&!inHand&&!broke&&S.bet.phase!=='wait';
+    var allin=S.bet&&S.bet.allIn&&S.bet.allIn[name]&&inHand;
     return '<button class="pc'+(S.seon===name?' seon':'')+(last&&last.winner===name?' last':'')+(isTurn?' turn':'')+(folded?' folded':'')+'" onclick="onPlayerTap('+i+')">'+
       '<div class="pbadges">'+
       (S.seon===name?'<span class="sb seonb">선</span>':'')+
       (isTurn?'<span class="sb turnb">차례</span>':'')+
+      (broke?'<span class="sb dieb">칩 없음</span>':'')+
       (folded?'<span class="sb dieb">다이</span>':'')+
       (allin?'<span class="sb allb">올인</span>':'')+
       '</div>'+
@@ -870,7 +916,7 @@ function renderDash(){
   h+='</div><div class="credit">패 그림: Wikimedia Commons Hwatu (CC BY-SA 4.0)</div>';
   $('jb').innerHTML=h;
   var lr=S.rounds[n-1];
-  $('log').innerHTML=lr?('직전 '+lr.no+'판: '+(lr.winner?'<b>'+esc(lr.winner)+'</b> 승'+(lr.handName?' ('+esc(lr.handName)+')':'')+(lr.pot?(' · 판돈 '+chipTxt(lr.pot)):'') :'재경기 '+esc(lr.replay||''))):'이긴 사람 이름을 탭해서 기록';
+  $('log').innerHTML=lr?('직전 '+lr.no+'판: '+(lr.winner?'<b>'+esc(lr.winner)+'</b> 승'+(lr.handName?' ('+esc(lr.handName)+')':'')+(lr.pot?(' · 판돈 '+chipTxt(lr.pot)):'')+(lr.sideNote?(' · '+esc(lr.sideNote)):'') :'재경기 '+esc(lr.replay||''))):'이긴 사람 이름을 탭해서 기록';
   var ab=$('adminbtn'); if(ab){ ab.textContent=S.admin?'관리자 모드 끄기':'관리자 모드'; ab.classList.toggle('on',!!S.admin); }
   var abar=$('adminbar'); if(abar) abar.classList.toggle('hide',!S.admin); $('dash').classList.toggle('admin-on',!!S.admin);
   renderBetBar();
@@ -880,20 +926,72 @@ function nextSeon(winner){
   if(S.seonRule==='rotate'){var i=S.players.indexOf(S.seon);return S.players[(i+1)%S.players.length];}
   return S.seon;
 }
-function record(winner,handKey,handName,replay,auto){
-  if(!S) return;
-  if(!beginAct()) return;
-  try{ var chipsBeforePayout=copyObj(S.chips);
+function finishRecord(winner,handKey,handName,replay,auto,payMap){
+  var chipsBeforePayout=copyObj(S.chips);
   var betAtEnd=S.bet?copyObj(S.bet):null;
   if(betAtEnd) betAtEnd.history=(S.bet.history||[]).slice();
-  var potWon=0;
-  if(winner&&S.bet&&S.bet.pot>0){ potWon=S.bet.pot; S.chips[winner]+=S.bet.pot; S.bet.pot=0; }
+  var pay=payMap||{}, potWon=0, sideNote='';
+  if(!payMap && winner && S.bet && !replay){
+    var split=splitPots(S.bet, winner);
+    pay=split.pay||{};
+  }
+  if(winner && S.bet && !replay){
+    Object.keys(pay).forEach(function(n){ var a=pay[n]||0; if(a>0){ S.chips[n]=(S.chips[n]||0)+a; potWon+=a; } });
+    if(S.bet.pot!=null) S.bet.pot=Math.max(0,(S.bet.pot||0)-potWon);
+    var sides=Object.keys(pay).filter(function(n){ return n!==winner && pay[n]>0; });
+    if(sides.length) sideNote=sides.map(function(n){ return n+' 사이드 '+chipTxt(pay[n]); }).join(', ');
+  }
   var r={no:S.rounds.length+1,winner:winner||null,hand:handKey||null,handName:handName||null,replay:replay||null,seonBefore:S.seon,t:Date.now(),
-        pot:potWon,auto:!!auto,chipsBeforePayout:chipsBeforePayout,chipsAfter:copyObj(S.chips),betAtEnd:betAtEnd};
+        pot:potWon,payouts:pay,sideNote:sideNote||null,auto:!!auto,chipsBeforePayout:chipsBeforePayout,chipsAfter:copyObj(S.chips),betAtEnd:betAtEnd};
   S.rounds.push(r);
   if(winner) S.seon=nextSeon(winner);
+  S.sideAsk=null;
   startHand();
   save(); closeM(); renderDash();
+}
+function showSideAsk(){
+  var ask=S.sideAsk; if(!ask||!ask.pending.length) return;
+  tapUntil=0;
+  var pot=ask.pending[0];
+  M('<h2>사이드 판돈</h2><div class="hint" id="sidehint">'+esc(ask.winner)+' 님은 맞춘 금액까지만 가져갑니다. 더 건 '+chipTxt(pot.amount)+'은 끝까지 남은 사람 중 높은 족보가 가져가요.</div><div class="hg">'+
+    pot.eligible.map(function(n){ var i=S.players.indexOf(n); return '<button class="hb" id="sidep'+i+'" onclick="pickSide('+i+')">'+esc(n)+'</button>'; }).join('')+
+    '</div>');
+}
+function pickSide(i){
+  var ask=S.sideAsk; if(!ask||!ask.pending.length) return;
+  var name=S.players[i]; if(!name) return;
+  var pot=ask.pending[0];
+  if(pot.eligible.indexOf(name)<0) return;
+  if(!beginAct()) return;
+  try{
+    ask.pay[name]=(ask.pay[name]||0)+pot.amount;
+    ask.pending.shift();
+    if(ask.pending.length){ showSideAsk(); return; }
+    var pay=ask.pay, w=ask.winner, hk=ask.handKey, hn=ask.handName, auto=ask.auto;
+    S.sideAsk=null;
+    finishRecord(w, hk, hn, null, auto, pay);
+  } finally { endAct(); }
+}
+function record(winner,handKey,handName,replay,auto){
+  if(!S) return;
+  if(S.sideAsk) return;
+  if(S.bet&&S.bet.settled) return;
+  if(!beginAct()) return;
+  try{
+    if(winner&&S.bet&&!replay){
+      var split=splitPots(S.bet, winner);
+      if(split.pending.length){
+        S.bet.settled=true;
+        S.sideAsk={winner:winner,handKey:handKey||null,handName:handName||null,auto:!!auto,pay:split.pay,pending:split.pending};
+        showSideAsk();
+        return;
+      }
+      if(S.bet) S.bet.settled=true;
+      finishRecord(winner,handKey,handName,replay,auto,split.pay);
+      return;
+    }
+    if(S.bet) S.bet.settled=true;
+    finishRecord(winner,handKey,handName,replay,auto,null);
   } finally { endAct(); }
 }
 function undo(){

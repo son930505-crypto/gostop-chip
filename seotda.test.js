@@ -104,4 +104,26 @@ S.chips['가2']=44;
 undo();
 assert(S.chips['가2']===39, '옛 기록 되돌리기 '+S.chips['가2']);
 
+// 사이드 판돈: 올인한 사람은 맞춘 금액만, 나머지는 남은 사람
+var sideBet={pot:70,contrib:{'가':10,'나':30,'다':30},inPlay:{'가':true,'나':true,'다':true},allIn:{'가':true}};
+var pots=sidePots(sideBet);
+assert(pots.length===2 && pots[0].amount===30 && pots[1].amount===40, '메인 30 사이드 40 '+pots.map(function(p){return p.amount;}).join(','));
+assert(pots[1].eligible.indexOf('가')<0 && pots[1].eligible.indexOf('나')>=0, '사이드는 맞춘 사람만');
+S.players=['가','나','다']; S.seon='가'; S.rounds=[]; S.chips={'가':0,'나':20,'다':20}; S.opt={tt:true,mid:true,sp:true};
+S.bet={pot:70,contrib:{'가':10,'나':30,'다':30},street:{'가':10,'나':30,'다':30},inPlay:{'가':true,'나':true,'다':true},allIn:{'가':true,'나':false,'다':false},acted:{},maxStreet:30,current:null,phase:'showdown',history:[],settled:false};
+tapUntil=0;
+record('가',null,'장땡',null,true);
+assert(S.sideAsk && S.sideAsk.pending[0].amount===40, '사이드 선택');
+pickSide(S.players.indexOf('나'));
+assert(!S.sideAsk && S.rounds[0] && S.rounds[0].winner==='가' && S.rounds[0].payouts && S.rounds[0].payouts['가']===30 && S.rounds[0].payouts['나']===40, '가 30 나 40 '+JSON.stringify(S.rounds[0]&&S.rounds[0].payouts)+' ask '+!!S.sideAsk);
+assert(chipSum()===110, '사이드 후 칩 합 '+chipSum());
+
+// 칩 0: 다음 판에 못 들어오고, 혼자만 남으면 판을 열지 않음
+S.chips={'가':0,'나':0,'다':8}; S.bet=null;
+startHand();
+assert(S.bet.phase==='wait' && S.bet.pot===0 && S.chips['다']===8, '혼자면 판을 안 염 '+S.bet.phase);
+S.chips={'가':0,'나':12,'다':12};
+startHand();
+assert(S.bet.inPlay['가']===false && S.bet.inPlay['나']===true && S.bet.inPlay['다']===true && S.bet.phase==='betting', '0개는 불참');
+
 console.log('ok seotda', chipSum());
