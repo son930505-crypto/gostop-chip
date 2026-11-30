@@ -211,4 +211,35 @@ var fresh = two(); fresh.tierOn=true; fresh.t0=1; fresh.ppp=1000; fresh.mbs=[];
 assert(L.syncPpp(fresh, 1+40*60000)===true && fresh.ppp===1500, '손 대기 점당 1500');
 assert(L.syncPpp(fresh, 1+100*60000)===true && fresh.ppp===2000, '손 대기 점당 2000');
 
+// 16) 따로 뻑: 1번째는 첫뻑 7, 2번째는 7(합 14), 3번째는 최종3뻑 10. 연뻑 사슬은 그대로. 되돌리기는 상태 전체
+var bare = two();
+assert(L.mbonus(bare, 0, 'sep').ok===false && L.mbDue(bare, 0, 'sep').label==='첫뻑 먼저', '따로만으로는 첫 뻑 안 됨');
+var td = two();
+var t1 = L.mbonus(td, 0, 'pk1');
+assert(t1.pay===14000 && L.mbDue(td, 0, 'sep').name==='따로 뻑' && L.mbDue(td, 0, 'sep').amt===14000 && L.mbDue(td, 0, 'sep').hint==='연뻑 아님', '2번째 따로 7점');
+var snap1 = JSON.stringify(td);
+var t2 = L.mbonus(td, 0, 'sep');
+assert(t2.pay===14000 && bals(td)==='128000,72000', '합 14점 '+bals(td));
+var undone = JSON.parse(snap1);
+assert(undone.players[0].bal===114000 && undone.players[1].bal===86000 && (undone.mbs||[]).length===1, '따로 되돌리기');
+var snap2 = JSON.stringify(td);
+var t3 = L.mbonus(td, 0, 'sep');
+assert(t3.win && t3.win.final && t3.win.show===10 && t3.pay===-8000 && bals(td)==='120000,80000', '3번째 따로는 10점 '+bals(td));
+var undone3 = JSON.parse(snap2);
+assert(undone3.players[0].bal===128000 && undone3.players[1].bal===72000, '최종3뻑 되돌리기');
+var poorSep = two(); poorSep.players[1].bal = 19000;
+L.mbonus(poorSep, 0, 'pk1');
+var ps = L.mbonus(poorSep, 0, 'sep');
+assert(ps.pay===5000 && ps.capped && poorSep.players[1].bal===0, '따로도 잔액만큼 '+ps.pay);
+var mix2 = two();
+assert(L.mbonus(mix2, 0, 'pk1').pay===14000 && L.mbonus(mix2, 0, 'pk2').pay===14000, '연뻑 사슬');
+var mx = L.mbonus(mix2, 0, 'sep');
+assert(mx.pay===14000 && bals(mix2)==='142000,58000', '연뻑 다음 따로는 7점만 더 '+bals(mix2));
+assert(L.mbChainState(mix2, 0).level===1 && L.mbonus(mix2, 0, 'pk2').pay===14000 && bals(mix2)==='156000,44000', '따로 뒤 연뻑은 새 사슬 '+bals(mix2));
+var seedSep = L.newGame(['준석','수현'], 100000, 2000);
+L.charge(seedSep, 0, 1, 10000); L.charge(seedSep, 1, 2, 10000);
+seedSep.players[0].bal = 200000; seedSep.players[1].bal = 200000;
+L.mbonus(seedSep, 0, 'pk1'); L.mbonus(seedSep, 0, 'sep');
+assert(seedSep.players[0].bal===228000, '따로 14점은 시드 1만 밖');
+
 console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);
