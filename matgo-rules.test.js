@@ -29,12 +29,15 @@ assert(pk.ok && pk.pay===2000 && poor.players[1].bal===300 && poor.players[0].ba
 assert(!poor.owe, '뻑은 빚 장부 없음');
 assert(sum(poor)===102300, '합계');
 
-// 3) 한 판 상한은 첫 충전. 고박은 추가 2배 없이 몫만. 뻑은 상한 밖
+// 3) 한 판 상한은 첫 충전. 고박은 이긴 점수의 2배 한 번. 뻑은 상한 밖
 var cap = L.newGame(['준석','수현','세훈'], 100000, 2000);
 [0,1,2].forEach(function(i){ L.charge(cap, i, i+1, 10000); cap.players[i].bal = 100000; });
 var sc = L.calcRound(cap, 0, {score:7, go:0, losers:[{idx:1, gobak:true},{idx:2}]});
-assert(sc.lines[0].share===14000 && sc.lines[0].raw===10000 && sc.lines[0].maxim, '고박 합 28000이 아니라 자기몫+상대몫 후 상한 '+sc.lines[0].raw);
-assert(sc.lines[1].raw===0, '다른 사람은 0');
+assert(sc.lines[0].share===14000 && sc.lines[0].raw===10000 && sc.lines[0].maxim, '고박 28000이 시드 10000 '+sc.lines[0].raw);
+assert(sc.lines[1].raw===10000, '다른 사람은 자기 몫만 '+sc.lines[1].raw);
+var gx = two();
+var gxr = L.calcRound(gx, 0, {score:7, go:0, losers:[{idx:1, gobak:true}]});
+assert(gxr.lines[0].share===14000 && gxr.lines[0].raw===28000 && gxr.lines[0].pay===28000, '2배 한 번 '+gxr.lines[0].raw);
 L.mbonus(cap, 0, 'pk1');
 assert(cap.players[1].bal===100000-14000, '뻑 14000은 상한과 따로 '+cap.players[1].bal);
 
@@ -162,6 +165,12 @@ assert(z1.pay+z2.pay+z3.pay===84000, '뻑 42점은 시드 1만보다 커도 그�
 seedWin.nextMult=8;
 var zRes=L.calcRound(seedWin, 0, {score:7, go:0, losers:[{idx:1}]});
 assert(zRes.lines[0].maxim && zRes.lines[0].raw===10000 && zRes.lines[0].pay===10000, '승리만 시드 1만 '+zRes.lines[0].pay);
+L.setPpeok3Mode('pimang');
+var pm = two();
+var q1=L.mbonus(pm,0,'pk1'), q2=L.mbonus(pm,0,'pk2'), q3=L.mbonus(pm,0,'pk2');
+assert(q1.pay===14000 && q2.pay===14000 && q3.pay===14000 && q3.win && !q3.win.yeon && q3.win.show===7, '피망은 7점 '+q3.win.show);
+L.setPpeok3Mode('hangame');
+assert(L.ppeok3Rule().yeonShow===49 && L.ppeok3Rule().chainSum===42, '기본은 한게임');
 once.tierOn=true; once.t0=1; once.ppp=1000;
 assert(L.syncPpp(once, 1+40*60000)===false && once.ppp===1000, '판 중 점당 고정');
 var fresh = two(); fresh.tierOn=true; fresh.t0=1; fresh.ppp=1000; fresh.mbs=[];

@@ -342,17 +342,13 @@ var L = (function(){
       if (l.pi){ m*=2; f.push([2,'피박']); }
       if (l.gwang){ m*=2; f.push([2,'광박']); }
       if (l.meong){ m*=2; f.push([2,'멍박']); }
-      var base = gs.score * ppp, raw = base * m;
+      var base = gs.score * ppp, raw = base * m, share = raw;
       var sc = (opt.go>=1) ? gs.score+'점('+opt.score+'점+'+opt.go+'고)' : gs.score+'점';
       var formula = sc+' x '+won(ppp)+' = '+won(base) + (f.length ? f.map(function(x){return ', x'+x[0]+'('+x[1]+')';}).join('') + ' = '+won(raw) : '');
-      return { idx:l.idx, score:gs.score, mult:m, parts:f.map(function(x){return x[1]+' x'+x[0];}), formula:formula, raw: raw };
+      if (l.gobak){ raw = share * 2; formula += ', x2(고박) = '+won(raw); }
+      return { idx:l.idx, score:gs.score, mult:m, parts:f.map(function(x){return x[1]+' x'+x[0];}), formula:formula, raw: raw, share: l.gobak?share:undefined, gobakTo: l.gobak?l.idx:undefined };
     });
-    // 고박: 고를 불렀다가 진 사람이 다른 사람 몫까지 혼자 냄. 추가 2배 없음. 그 다음 첫 충전 금액 상한.
-    var gb = opt.losers.filter(function(l){ return l.gobak; });
-    if (gb.length===1){
-      var total = lines.reduce(function(s,x){return s+x.raw;},0);
-      lines.forEach(function(x){ x.gobakTo = gb[0].idx; x.share = x.raw; x.raw = (x.idx===gb[0].idx) ? total : 0; if (x.idx===gb[0].idx) x.gobakSum = total; });
-    }
+    // 고박: 이긴 점수의 2배만 한 번. 다른 사람 몫을 더 얹거나 2배를 두 번 곱하지 않음. 그 다음 시드 상한.
     lines.forEach(function(x){ capScoreRaw(g, x); });
     lines.forEach(function(x){
       var b = floor500(Math.max(0, g.players[x.idx].bal));
@@ -491,10 +487,15 @@ var L = (function(){
     var n = function(a){ return (a||[]).filter(function(x){ return x.i===i; }).length; };
     return {fine:n(g.fines), fool:n(g.fools), gw:n(g.gws), pk:n(g.pks)+pkChains(g,i).length, win:(g.players[i]&&g.players[i].wins)||0};
   }
-  // 한게임 신맞고: 첫뻑 7, 이어진 2연뻑 +14, 3연뻑 +21 (합 42). 끊긴 뻑은 매번 7. 세 번째 뻑이면 그 사람이 승리(승리 점수 7, 배수는 판 정산).
+  // 3뻑 점수. 기본 hangame = 사슬 7+14+21 과 승리 7 (보여주는 합 49). pimang 으로 바꾸면 사슬도 매번 7, 승리는 7만.
+  var PPEOK3_MODE = 'hangame';
+  function ppeok3Rule(){
+    if (PPEOK3_MODE==='pimang') return {mode:'pimang', steps:[7,7,7], win:7, chainSum:21, yeonShow:7};
+    return {mode:'hangame', steps:[7,14,21], win:7, chainSum:42, yeonShow:49};
+  }
+  function setPpeok3Mode(mode){ PPEOK3_MODE = mode==='pimang' ? 'pimang' : 'hangame'; return ppeok3Rule(); }
   var MBONUS = {pk1:{name:'첫뻑', pts:7}, pk2:{name:'연뻑', pts:14}, tt1:{name:'첫따닥', pts:7}};
-  var CHAIN_PTS = [0, 7, 14, 21];
-  function chainSumPts(level){ var s=0; for (var k=1;k<=level;k++) s+=CHAIN_PTS[k]; return s; }
+  function chainSumPts(level){ var steps=ppeok3Rule().steps, s=0; for (var k=0;k<level && k<steps.length;k++) s+=steps[k]; return s; }
   function mbonusFrom(g, i){ for (var j=0;j<g.players.length;j++) if (j!==i && live(g, j)) return j; if (g.admin) for (var k=0;k<g.players.length;k++) if (k!==i) return k; return -1; }
   function mbPaid(g, i, kinds){
     var s = 0;
@@ -517,8 +518,8 @@ var L = (function(){
   }
   function mbWinInfo(count, level){
     if (count<3) return null;
-    var yeon = level>=3;
-    return {score:7, yeon:yeon, chainPts: yeon ? 42 : 0};
+    var rule = ppeok3Rule(), yeon = level>=3 && rule.mode==='hangame';
+    return {score:rule.win, yeon:yeon, chainPts: yeon ? rule.chainSum : 0, show: yeon ? rule.yeonShow : rule.win};
   }
   function mbonus(g, i, kind, now){
     var b = MBONUS[kind], p = g.players[i]; if (!b || !p) return {ok:false};
@@ -547,7 +548,7 @@ var L = (function(){
     } else {
       if (level<1) return {ok:false, msg:'연뻑은 첫뻑 다음에 눌러 주세요'};
       if (level>=3) return {ok:true, rec:null, pay:0, capped:false, msg:'3연뻑까지 이미 반영돼 있어요'};
-      newLevel = level + 1; pts = CHAIN_PTS[newLevel]; name = newLevel===2 ? '2연뻑' : '3연뻑';
+      newLevel = level + 1; pts = ppeok3Rule().steps[newLevel-1]; name = newLevel===2 ? '2연뻑' : '3연뻑';
     }
     var target = unitAmt(chainSumPts(newLevel) * ppp);
     var delta = Math.max(0, target - paid);
@@ -1120,7 +1121,7 @@ var L = (function(){
       throw new Error('잘못된 링크');
     }).then(function(b){ return cleanState(JSON.parse(new TextDecoder().decode(b))); });
   }
-  return {unitAmt:unitAmt,floor500:floor500,chargeCap:chargeCap,split500:split500,live:live,markNeg:markNeg,negFix:negFix,gwClear:gwClear,giveBack:giveBack,takeBack:takeBack,MBONUS:MBONUS,mbonus:mbonus,mbonusFrom:mbonusFrom,mbChainState:mbChainState,syncGwang:syncGwang,adminSet:adminSet,EVENTS:EVENTS,eventApply:eventApply,totalCounts:totalCounts,tiersOf:tiersOf,tierPpp:tierPpp,nextTier:nextTier,syncPpp:syncPpp,allIn:allIn,roundTouched:roundTouched,restFull:restFull,encodeState:encodeState,decodeState:decodeState,packState:packState,won:won,roundPlayers:roundPlayers,autoSeat:autoSeat,seatOrder:seatOrder,simpleSeat:simpleSeat,gwangCalc:gwangCalc,gwangFormula:gwangFormula,gwangPriceOf:gwangPriceOf,gwangPayerText:gwangPayerText,gwangMode:gwangMode,giveupInfo:giveupInfo,ppeokScoreOf:ppeokScoreOf,ppeokMultOf:ppeokMultOf,ppeokPoints:ppeokPoints,ppeokCalc:ppeokCalc,ppeokNote:ppeokNote,ppeokPayerMode:ppeokPayerMode,ppeokPayerText:ppeokPayerText,PPEOK_NAMES:PPEOK_NAMES,ppeokNPts:ppeokNPts,ppeokChainPts:ppeokChainPts,ppeokName:ppeokName,pkChains:pkChains,pkChainText:pkChainText,roundNote:roundNote,CHARGE_AMTS:CHARGE_AMTS,newGame:newGame,active:active,goScore:goScore,calcRound:calcRound,applyRound:applyRound,voidRound:voidRound,charge:charge,canUndoCharge:canUndoCharge,undoCharge:undoCharge,lastCharge:lastCharge,gwStep:gwStep,foolStep:foolStep,foolText:foolText,foolCount:foolCount,foolAmtOf:foolAmtOf,pkRecPayer:pkRecPayer,pkTextItems:pkTextItems,pkImportText:pkImportText,pksFix:pksFix,curSeon:curSeon,pkMark:pkMark,pkRecDead:pkRecDead,lastWinner:lastWinner,setDead:setDead,resync:resync,syncDead:syncDead,deadOk:deadOk,resettle:resettle,gwText:gwText,gwCount:gwCount,gwCurRecs:gwCurRecs,gwPayers:gwPayers,pkStep:pkStep,pkText:pkText,pkPayers:pkPayers,pkFind:pkFind,pkCanUndo:pkCanUndo,FINE_KINDS:FINE_KINDS,fineAmtOf:fineAmtOf,finePreview:finePreview,fineText:fineText,fine:fine,canUndoFine:canUndoFine,undoFine:undoFine,lastFine:lastFine,lastFineOf:lastFineOf,fineIsCur:fineIsCur,fineRoundsFix:fineRoundsFix,roundTag:roundTag,fineKind:fineKind,fineCounts:fineCounts,chargeSummary:chargeSummary,pool:pool,settle:settle};
+  return {unitAmt:unitAmt,floor500:floor500,chargeCap:chargeCap,split500:split500,live:live,markNeg:markNeg,negFix:negFix,gwClear:gwClear,giveBack:giveBack,takeBack:takeBack,MBONUS:MBONUS,mbonus:mbonus,mbonusFrom:mbonusFrom,mbChainState:mbChainState,ppeok3Rule:ppeok3Rule,setPpeok3Mode:setPpeok3Mode,syncGwang:syncGwang,adminSet:adminSet,EVENTS:EVENTS,eventApply:eventApply,totalCounts:totalCounts,tiersOf:tiersOf,tierPpp:tierPpp,nextTier:nextTier,syncPpp:syncPpp,allIn:allIn,roundTouched:roundTouched,restFull:restFull,encodeState:encodeState,decodeState:decodeState,packState:packState,won:won,roundPlayers:roundPlayers,autoSeat:autoSeat,seatOrder:seatOrder,simpleSeat:simpleSeat,gwangCalc:gwangCalc,gwangFormula:gwangFormula,gwangPriceOf:gwangPriceOf,gwangPayerText:gwangPayerText,gwangMode:gwangMode,giveupInfo:giveupInfo,ppeokScoreOf:ppeokScoreOf,ppeokMultOf:ppeokMultOf,ppeokPoints:ppeokPoints,ppeokCalc:ppeokCalc,ppeokNote:ppeokNote,ppeokPayerMode:ppeokPayerMode,ppeokPayerText:ppeokPayerText,PPEOK_NAMES:PPEOK_NAMES,ppeokNPts:ppeokNPts,ppeokChainPts:ppeokChainPts,ppeokName:ppeokName,pkChains:pkChains,pkChainText:pkChainText,roundNote:roundNote,CHARGE_AMTS:CHARGE_AMTS,newGame:newGame,active:active,goScore:goScore,calcRound:calcRound,applyRound:applyRound,voidRound:voidRound,charge:charge,canUndoCharge:canUndoCharge,undoCharge:undoCharge,lastCharge:lastCharge,gwStep:gwStep,foolStep:foolStep,foolText:foolText,foolCount:foolCount,foolAmtOf:foolAmtOf,pkRecPayer:pkRecPayer,pkTextItems:pkTextItems,pkImportText:pkImportText,pksFix:pksFix,curSeon:curSeon,pkMark:pkMark,pkRecDead:pkRecDead,lastWinner:lastWinner,setDead:setDead,resync:resync,syncDead:syncDead,deadOk:deadOk,resettle:resettle,gwText:gwText,gwCount:gwCount,gwCurRecs:gwCurRecs,gwPayers:gwPayers,pkStep:pkStep,pkText:pkText,pkPayers:pkPayers,pkFind:pkFind,pkCanUndo:pkCanUndo,FINE_KINDS:FINE_KINDS,fineAmtOf:fineAmtOf,finePreview:finePreview,fineText:fineText,fine:fine,canUndoFine:canUndoFine,undoFine:undoFine,lastFine:lastFine,lastFineOf:lastFineOf,fineIsCur:fineIsCur,fineRoundsFix:fineRoundsFix,roundTag:roundTag,fineKind:fineKind,fineCounts:fineCounts,chargeSummary:chargeSummary,pool:pool,settle:settle};
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
@@ -1214,7 +1215,7 @@ function RULES(){
  return '<details><summary>룰 설명 (눌러서 보기)</summary>'+
  '<p><b>기본</b>: 한게임 신맞고 정식 룰이에요. 7점부터 날 수 있어요. 받는 돈 = 점수 x 점당 금액 x 배수.</p>'+
  '<p><b>고</b>: 고마다 +1점. 3고부터는 2배씩 (3고 (점수+3) x2, 4고 (점수+4) x4, 5고 (점수+5) x8).</p>'+
- '<p><b>배수</b>: 흔들기·폭탄은 한 번마다 2배. 피박·광박·멍박은 각 2배. 고박(고 하고 짐)은 추가 2배 없이, 진 사람 몫을 고박 한 사람이 혼자 내요.</p>'+
+ '<p><b>배수</b>: 흔들기·폭탄은 한 번마다 2배. 피박·광박·멍박은 각 2배. 고박(고 하고 짐)은 이긴 점수의 2배를 한 번만 내요. 그다음 시드머니 상한입니다.</p>'+
  '<p><b>나가리</b>: 돈은 안 오가고, 다음 판이 2배예요. 또 나가리면 또 2배 (최대 8배).</p>'+
  '<p><b>총통</b>: 같은 월 4장이면 '+ct+'점으로 바로 이겨요.</p>'+
  '<p><b>뻑·따닥</b>: 첫뻑 7점, 이어서 연뻑을 누르면 2연뻑 14점이 더 빠지고, 연뻑을 한 번 더 누르면 3연뻑 21점이 더 빠져요 (7+14+21=42). 끊고 다시 첫뻑이면 7점만 더 빠져요. 첫따닥은 7점 한 번. 잔액이 모자라면 500원 단위로 있는 만큼만 내요.</p>'+
@@ -1295,8 +1296,8 @@ function renderMain(){
 function mbRow(i){ var dis=((!L.live(g,i)&&!g.admin)||L.mbonusFrom(g,i)<0)?' disabled':'';
   var yeonPts = (L.mbChainState(g,i).level>=2)?21:14;
   return '<div class="mbrow">'+['pk1','pk2','tt1'].map(function(k){ var b=L.MBONUS[k]; var pts=k==='pk2'?yeonPts:b.pts; return '<button class="mbb mb_'+k+'"'+dis+' onclick="mbUI('+i+',\''+k+'\')">'+b.name+'<br>'+pts+'점</button>'; }).join('')+'</div>'; }
-function p3Html(){ if(!st.p3||!g) return ''; var p=st.p3, nm=esc(g.players[p.i].name);
-  var line=p.yeon?'3연뻑 승리. 바로 받은 42점 + 승리 7점 = 49점':'3뻑 승리. 승리 점수 7점';
+function p3Html(){ if(!st.p3||!g) return ''; var p=st.p3, nm=esc(g.players[p.i].name), rule=L.ppeok3Rule();
+  var line=p.yeon?('3연뻑 승리. 바로 받은 '+rule.chainSum+'점 + 승리 '+rule.win+'점 = '+rule.yeonShow+'점'):('3뻑 승리. 승리 점수 '+rule.win+'점');
   var mult=(g.nextMult||1)>1?' 나가리 x'+g.nextMult+'는 승리 7점에 곱해요.':'';
   return '<div class="flash" id="p3win" style="background:#1d3f8a"><b>'+nm+' 님 '+line+'.</b>'+mult+'<br><button class="b1" id="p3go" onclick="mbWinGo('+p.i+','+(p.yeon?1:0)+')">3뻑 승리로 끝내기</button></div>'; }
 function mbUI(i,k){ var tmp=JSON.stringify(g), r=L.mbonus(g,i,k); if(!r.ok){ if(r.msg) alert(r.msg); return; } if(r.pay>0) prev=tmp; st={pkMsg:r.msg}; if(r.win) st.p3={i:i, yeon:!!r.win.yeon, score:r.win.score}; render(); }
@@ -1305,7 +1306,8 @@ function mbWinGo(i, yeon){
   if(!losers.length) return alert('상대가 없어요');
   var res=L.calcRound(g, i, {score:7, go:0, shake:0, bomb:0, losers:losers.map(function(j){ return {idx:j}; })});
   snap();
-  L.applyRound(g, res, (yeon?'3연뻑 승 (사슬 42점은 이미 반영, 승리 7점) ':'3뻑 승 (7점) ')+g.players[i].name+' '+L.won(res.total));
+  var rule=L.ppeok3Rule();
+  L.applyRound(g, res, (yeon?'3연뻑 승 (사슬 '+rule.chainSum+'점은 이미 반영, 승리 '+rule.win+'점) ':'3뻑 승 ('+rule.win+'점) ')+g.players[i].name+' '+L.won(res.total));
   st={}; view='main'; render();
 }
 function fineCnt(c){ return '<div class="fcnt">벌금 '+c.n+'회'+(c.paid||c.got?'<br>낸 벌금 '+(c.paid?'-':'')+W(c.paid)+' / 받은 벌금 '+(c.got?'+':'')+W(c.got):'')+'</div>'; }
@@ -1571,7 +1573,8 @@ function renderS1(){
   h+='</div>';
   h+='<div class="box"><h2>1단계: 누가 이겼나요?</h2>';
   rp.play.forEach(function(i){ h+='<button class="pick '+(st.w===i?'on':'')+'" onclick="st.w='+i+';render()">'+esc(g.players[i].name)+'</button>'; });
-  h+='<button class="b1" onclick="toS2()">다음</button><button class="b4" onclick="toCT()">총통 승 ('+(g.ctScore||10)+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3\')">3뻑 승 (7점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3c\')">3연뻑 승 (승리 7점)</button><p class="s1help" style="font-size:15px;color:#555">연속 3연뻑은 버튼으로 42점(7+14+21)을 이미 받고, 승리는 7점입니다. 끊긴 3뻑 승리도 7점입니다. 나가리 배수는 승리 7점에 곱해요.</p><button class="b3" onclick="view=\'main\';render()">취소</button></div>';
+  var p3=L.ppeok3Rule();
+  h+='<button class="b1" onclick="toS2()">다음</button><button class="b4" onclick="toCT()">총통 승 ('+(g.ctScore||10)+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3\')">3뻑 승 ('+p3.win+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3c\')">3연뻑 승 ('+(p3.mode==='hangame'?'사슬 '+p3.chainSum+'+승리 '+p3.win:'승리 '+p3.win)+'점)</button><p class="s1help" style="font-size:15px;color:#555">'+(p3.mode==='hangame'?'연속 3연뻑은 버튼으로 '+p3.chainSum+'점을 이미 받고, 승리는 '+p3.win+'점입니다. 합 '+p3.yeonShow+'점.':'3뻑 승리는 '+p3.win+'점입니다.')+' 나가리 배수는 승리 점수에만 곱해요.</p><button class="b3" onclick="view=\'main\';render()">취소</button></div>';
   app.innerHTML=h;
 }
 function checkS1(){
@@ -1669,8 +1672,7 @@ function renderS3(){
   var r=curRes(), title=st.ctName||r.ctName, h='<div class="box"><h2>'+(title?title+': 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>';
   r.lines.forEach(function(x){
     var nm=esc(g.players[x.idx].name);
-    if (x.gobakTo!==undefined && x.idx!==x.gobakTo){ h+='<div class="calc">'+nm+': 고박이라 안 냄 = <b>0원</b></div>'; return; }
-    var formula = x.gobakTo!==undefined ? '고박, 진 사람 몫 합계 '+(x.maxim ? W(x.gobakSum)+' → 맥심 <b>'+W(x.raw)+'</b>' : '<b>'+W(x.raw)+'</b>') : esc(x.formula).replace(/= ([^=]*)$/,'= <b>$1</b>');
+    var formula = x.gobakTo!==undefined ? '고박, 이긴 점수 '+W(x.share)+' x2'+(x.maxim ? ' = '+W(x.share*2)+' → 맥심 <b>'+W(x.raw)+'</b>' : ' = <b>'+W(x.raw)+'</b>') : esc(x.formula).replace(/= ([^=]*)$/,'= <b>$1</b>');
     var seedNote = x.maxim && !x.capped ? '<br><span class="warn" id="seedcap">시드머니 최대 '+W(x.pay)+'만 내요</span>' : (x.maxim && x.capped ? '<br><span class="warn">시드머니 최대 '+W(x.maximCap)+', 잔액이 부족해서 '+W(x.pay)+'만 내요</span>' : (x.capped?'<br><span class="warn">잔액이 부족해서 '+W(x.pay)+'만 내요</span>':''));
     h+='<div class="calc">'+nm+': '+formula+seedNote+'</div>';
   });
