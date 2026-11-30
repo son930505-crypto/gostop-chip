@@ -145,13 +145,13 @@ var once = two();
 assert(L.mbonus(once, 0, 'tt1').pay===14000, '따닥 1');
 assert(L.mbonus(once, 0, 'tt1').pay===0 && once.players[1].bal===86000, '따닥 연타 '+bals(once));
 
-// 14) 끊긴 최종3뻑은 7점 돈만 남김(앞 뻑은 돌려줌). 연속 3연뻑은 누적 28점만. 둘 다 판 점수·나가리·시드 상한 없음
+// 14) 끊긴 최종3뻑은 10점 돈만 남김(앞 뻑은 돌려줌). 연속 3연뻑은 누적 28점만. 둘 다 판 점수·나가리·시드 상한 없음
 var sep = two(); sep.nextMult = 2;
 var s1=L.mbonus(sep,0,'pk1'), s2=L.mbonus(sep,0,'pk1');
 var dueF=L.mbDue(sep,0,'pk1');
-assert(s1.pay===14000 && s2.pay===14000 && dueF.name==='최종3뻑' && dueF.label==='−14,000원', '최종3뻑 버튼 '+dueF.label);
+assert(L.final3Pts()===10 && s1.pay===14000 && s2.pay===14000 && dueF.name==='최종3뻑' && dueF.label==='−8,000원', '최종3뻑 버튼 '+dueF.label);
 var s3=L.mbonus(sep,0,'pk1');
-assert(s3.win && s3.win.final && !s3.win.yeon && s3.win.score===0 && s3.pay===-14000 && bals(sep)==='114000,86000', '7점만 남음 '+bals(sep));
+assert(s3.win && s3.win.final && s3.win.show===10 && !s3.win.yeon && s3.win.score===0 && s3.pay===-8000 && bals(sep)==='120000,80000', '10점만 남음 '+bals(sep));
 assert(sep.nextMult===2, '최종3뻑은 나가리를 안 씀');
 L.closeFinal(sep, 0);
 assert(sep.nextMult===2 && sep.round===1, '끝내도 나가리 유지');
@@ -162,7 +162,7 @@ assert(cant.ok===false && spent.players[1].bal===72000, '쓴 돈은 최종3뻑�
 var mix=two();
 L.mbonus(mix,0,'pk1'); L.mbonus(mix,0,'pk2'); L.mbonus(mix,0,'pk1');
 var mix3=L.mbonus(mix,0,'pk1');
-assert(mix3.win && mix3.win.final && bals(mix)==='114000,86000', '앞 연뻑도 7점만 남김 '+bals(mix));
+assert(mix3.win && mix3.win.final && bals(mix)==='120000,80000', '앞 연뻑도 10점만 남김 '+bals(mix));
 var vd=two();
 L.mbonus(vd,0,'pk1'); L.mbonus(vd,0,'pk1'); L.mbonus(vd,0,'pk1');
 assert(L.voidRound(vd, false).ok && bals(vd)==='100000,100000', '최종3뻑 무효 '+bals(vd));
@@ -187,7 +187,7 @@ var seed3=L.newGame(['준석','수현'],100000,2000);
 L.charge(seed3,0,1,100000); L.charge(seed3,1,2,10000);
 seed3.players[0].bal=400000; seed3.players[1].bal=400000; seed3.nextMult=8;
 L.mbonus(seed3,0,'pk1'); L.mbonus(seed3,0,'pk1'); L.mbonus(seed3,0,'pk1');
-assert(seed3.players[0].bal===414000 && seed3.players[1].bal===386000 && seed3.nextMult===8, '최종3뻑은 시드·나가리 밖 '+bals(seed3));
+assert(seed3.players[0].bal===420000 && seed3.players[1].bal===380000 && seed3.nextMult===8, '최종3뻑은 시드·나가리 밖 '+bals(seed3));
 
 // 15) 나가리 배수는 총통 승리에만 곱하고, 반영하면 1. 최종3뻑 돈은 그대로
 var ct = two(); ct.nextMult = 2;
@@ -197,9 +197,9 @@ L.applyRound(ct, ctRes, '총통');
 assert(ct.nextMult===1 && ct.players[1].bal===60000, '총통 반영 후 나가리 소진 '+ct.nextMult+' '+ct.players[1].bal);
 var p3n = two(); p3n.nextMult = 2;
 L.mbonus(p3n,0,'pk1'); L.mbonus(p3n,0,'pk1'); L.mbonus(p3n,0,'pk1');
-assert(bals(p3n)==='114000,86000' && p3n.nextMult===2, '최종3뻑 돈은 나가리 안 탐 '+bals(p3n));
+assert(bals(p3n)==='120000,80000' && p3n.nextMult===2, '최종3뻑 돈은 나가리 안 탐 '+bals(p3n));
 L.closeFinal(p3n, 0);
-assert(p3n.nextMult===2 && bals(p3n)==='114000,86000', '끝내도 배수 유지 '+p3n.nextMult);
+assert(p3n.nextMult===2 && bals(p3n)==='120000,80000', '끝내도 배수 유지 '+p3n.nextMult);
 var ctSeed = L.newGame(['준석','수현'], 100000, 2000);
 L.charge(ctSeed, 0, 1, 100000); L.charge(ctSeed, 1, 2, 10000);
 ctSeed.players[0].bal = 200000; ctSeed.players[1].bal = 200000; ctSeed.nextMult = 8;
