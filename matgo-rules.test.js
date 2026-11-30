@@ -145,12 +145,27 @@ var once = two();
 assert(L.mbonus(once, 0, 'tt1').pay===14000, '따닥 1');
 assert(L.mbonus(once, 0, 'tt1').pay===0 && once.players[1].bal===86000, '따닥 연타 '+bals(once));
 
-// 14) 끊긴 3뻑은 승리 7점. 연속 3연뻑은 누적 28점만, 추가 승리 점수 없음. 뻑 돈은 시드 상한 밖
-var sep = two();
-var s1=L.mbonus(sep,0,'pk1'), s2=L.mbonus(sep,0,'pk1'), s3=L.mbonus(sep,0,'pk1');
-assert(s1.pay===14000 && s2.pay===14000 && s3.pay===14000 && s3.win && !s3.win.yeon && s3.win.score===7, '끊긴 3뻑');
-var sepRes=L.calcRound(sep, 0, {score:7, go:0, losers:[{idx:1}]});
-assert(sepRes.lines[0].pay===14000 && sepRes.lines[0].raw===14000, '끊긴 3뻑 승리 7점 '+sepRes.lines[0].pay);
+// 14) 끊긴 최종3뻑은 7점 돈만 남김(앞 뻑은 돌려줌). 연속 3연뻑은 누적 28점만. 둘 다 판 점수·나가리·시드 상한 없음
+var sep = two(); sep.nextMult = 2;
+var s1=L.mbonus(sep,0,'pk1'), s2=L.mbonus(sep,0,'pk1');
+var dueF=L.mbDue(sep,0,'pk1');
+assert(s1.pay===14000 && s2.pay===14000 && dueF.name==='최종3뻑' && dueF.label==='−14,000원', '최종3뻑 버튼 '+dueF.label);
+var s3=L.mbonus(sep,0,'pk1');
+assert(s3.win && s3.win.final && !s3.win.yeon && s3.win.score===0 && s3.pay===-14000 && bals(sep)==='114000,86000', '7점만 남음 '+bals(sep));
+assert(sep.nextMult===2, '최종3뻑은 나가리를 안 씀');
+L.closeFinal(sep, 0);
+assert(sep.nextMult===2 && sep.round===1, '끝내도 나가리 유지');
+var spent=two();
+L.mbonus(spent,0,'pk1'); L.mbonus(spent,0,'pk1'); spent.players[0].bal=0;
+var cant=L.mbonus(spent,0,'pk1');
+assert(cant.ok===false && spent.players[1].bal===72000, '쓴 돈은 최종3뻑으로 못 바꿈');
+var mix=two();
+L.mbonus(mix,0,'pk1'); L.mbonus(mix,0,'pk2'); L.mbonus(mix,0,'pk1');
+var mix3=L.mbonus(mix,0,'pk1');
+assert(mix3.win && mix3.win.final && bals(mix)==='114000,86000', '앞 연뻑도 7점만 남김 '+bals(mix));
+var vd=two();
+L.mbonus(vd,0,'pk1'); L.mbonus(vd,0,'pk1'); L.mbonus(vd,0,'pk1');
+assert(L.voidRound(vd, false).ok && bals(vd)==='100000,100000', '최종3뻑 무효 '+bals(vd));
 var yeon=two(); yeon.players[0].bal=300000; yeon.players[1].bal=300000; yeon.nextMult=2;
 var y1=L.mbonus(yeon,0,'pk1'), y2=L.mbonus(yeon,0,'pk2'), y3=L.mbonus(yeon,0,'pk2');
 assert(y1.pay===14000 && y2.pay===14000 && y3.pay===28000 && y3.win && y3.win.yeon && y3.win.score===0 && y3.win.chainPts===28, '누적 28 '+ (y1.pay+y2.pay+y3.pay));
@@ -172,22 +187,19 @@ var seed3=L.newGame(['준석','수현'],100000,2000);
 L.charge(seed3,0,1,100000); L.charge(seed3,1,2,10000);
 seed3.players[0].bal=400000; seed3.players[1].bal=400000; seed3.nextMult=8;
 L.mbonus(seed3,0,'pk1'); L.mbonus(seed3,0,'pk1'); L.mbonus(seed3,0,'pk1');
-var zRes=L.calcRound(seed3, 0, {score:7, go:0, losers:[{idx:1}]});
-assert(zRes.lines[0].maxim && zRes.lines[0].raw===10000 && zRes.lines[0].pay===10000, '끊긴 3뻑 승리만 시드 1만 '+zRes.lines[0].pay);
+assert(seed3.players[0].bal===414000 && seed3.players[1].bal===386000 && seed3.nextMult===8, '최종3뻑은 시드·나가리 밖 '+bals(seed3));
 
-// 15) 나가리 다음 총통·3뻑은 승리 점수에만 x2. 반영하면 배수는 1. 뻑으로 이미 오간 돈은 그대로
+// 15) 나가리 배수는 총통 승리에만 곱하고, 반영하면 1. 최종3뻑 돈은 그대로
 var ct = two(); ct.nextMult = 2;
 var ctRes = L.calcRound(ct, 0, {chongtong:true, losers:[{idx:1}]});
 assert(ctRes.lines[0].raw===40000 && ctRes.lines[0].pay===40000 && ctRes.lines[0].formula.indexOf('나가리')>=0, '총통 10점 x2 '+ctRes.lines[0].pay);
 L.applyRound(ct, ctRes, '총통');
 assert(ct.nextMult===1 && ct.players[1].bal===60000, '총통 반영 후 나가리 소진 '+ct.nextMult+' '+ct.players[1].bal);
 var p3n = two(); p3n.nextMult = 2;
-var n1=L.mbonus(p3n,0,'pk1'), n2=L.mbonus(p3n,0,'pk1'), n3=L.mbonus(p3n,0,'pk1');
-assert(n1.pay+n2.pay+n3.pay===42000 && p3n.nextMult===2, '뻑 돈은 나가리 안 탐 '+(n1.pay+n2.pay+n3.pay));
-var p3res = L.calcRound(p3n, 0, {score:7, go:0, losers:[{idx:1}]});
-assert(p3res.lines[0].raw===28000 && p3res.lines[0].pay===28000, '3뻑 승리만 x2 '+p3res.lines[0].pay);
-L.applyRound(p3n, p3res, '3뻑');
-assert(p3n.nextMult===1 && p3n.players[0].bal===170000 && p3n.players[1].bal===30000, '3뻑 반영 후 소진 '+bals(p3n));
+L.mbonus(p3n,0,'pk1'); L.mbonus(p3n,0,'pk1'); L.mbonus(p3n,0,'pk1');
+assert(bals(p3n)==='114000,86000' && p3n.nextMult===2, '최종3뻑 돈은 나가리 안 탐 '+bals(p3n));
+L.closeFinal(p3n, 0);
+assert(p3n.nextMult===2 && bals(p3n)==='114000,86000', '끝내도 배수 유지 '+p3n.nextMult);
 var ctSeed = L.newGame(['준석','수현'], 100000, 2000);
 L.charge(ctSeed, 0, 1, 100000); L.charge(ctSeed, 1, 2, 10000);
 ctSeed.players[0].bal = 200000; ctSeed.players[1].bal = 200000; ctSeed.nextMult = 8;
