@@ -23,6 +23,25 @@ main{padding:12px;max-width:720px;margin:0 auto}
 .dash .dp.pl{color:#0a7a2f}.dash .dp.mi{color:#c0392b}
 .dash .ds{font-size:clamp(10px,min(2.4vw,2.8vh),16px);color:#555;min-height:1.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dash .tg{display:inline-block;border-radius:8px;padding:0 5px;margin:0 1px;font-weight:800;font-size:clamp(10px,min(2.4vw,2.8vh),16px)}
+.dash .dt{container-type:inline-size}
+.dash .dname{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;width:100%}
+.dash .dname .dn{display:block;max-width:100%;min-width:0}
+.dash .dlast{display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;margin-top:2px;padding:2px 1px 1px;border-radius:8px;line-height:1.02;background:#f3f3f3}
+.dash .dlast.pl{background:#e4f7ea}.dash .dlast.mi{background:#fde8e6}
+.dash .dt.out .dlast{background:#ececec}
+.dash .dlastlab{font-size:clamp(9px,2.1vw,13px);font-weight:800;letter-spacing:0;line-height:1;color:#555}
+.dash .dlast.pl .dlastlab{color:#1d7a3a}.dash .dlast.mi .dlastlab{color:#b42318}
+.dash .dlastn{display:block;max-width:100%;font-size:clamp(16px,4.8vw,40px);font-weight:800;letter-spacing:-0.03em;line-height:1.02;white-space:nowrap}
+@supports (font-size:1cqw){ .dash .dlastn{font-size:clamp(16px,23cqw,42px)} }
+.dash .dlast.pl .dlastn{color:#0a7a2f}.dash .dlast.mi .dlastn{color:#c0392b}
+.dash .dbal{width:100%;margin-top:3px;padding-top:3px;border-top:1px solid #e3e3e3}
+.dash .dballab{display:block;font-size:clamp(9px,2vw,12px);font-weight:800;line-height:1;color:#666;letter-spacing:0}
+.dash .dt .db{font-size:clamp(13px,min(3.5vw,4vh),28px);letter-spacing:-0.03em}
+.dash .dt .dp{font-size:clamp(11px,min(3vw,3.4vh),18px);letter-spacing:-0.03em}
+@supports (font-size:1cqw){
+  .dash .dt .db{font-size:clamp(13px,17cqw,30px)}
+  .dash .dt .dp{font-size:clamp(11px,14cqw,20px)}
+}
 .pool{background:#f5c542;color:#222;border-radius:16px;padding:14px;text-align:center;margin-bottom:12px}
 .pool .lab{font-size:18px}.pool .val{font-size:34px;font-weight:800}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
@@ -84,11 +103,13 @@ summary{font-size:21px;font-weight:700}
 /* 전체화면 버튼 */
 .fsbtn{width:auto;margin:0;padding:4px 10px;font-size:14px;line-height:1.2;font-weight:700;background:#1e3329;color:#bfe3cc;border:1px solid #3a5a48;border-radius:10px;white-space:nowrap;flex:none;cursor:pointer}
 .nofs .fsx{display:none!important}
+.ro #newgbtn,.ro .tbg,.nog .tbg{display:none!important}
+.fsbtn:disabled{opacity:.35}
 .gpcard,.gwcard{display:none!important}
 .mbrow{display:flex;gap:4px;margin-top:8px}.mbrow button{margin:0;padding:8px 2px;font-size:16px;line-height:1.2;flex:1;min-width:0;white-space:nowrap;background:#1d3f8a;color:#fff;border-radius:12px}.mbrow button.mb_tt1{background:#6a1b9a}.mbrow button:disabled{background:#bbb;color:#eee}</style>
 </head>
 <body>
-<header><h1>맞고 칩 관리</h1><div style="display:flex;align-items:center;gap:8px"><button type="button" class="fsbtn fsx" onclick="fsToggle()">⛶ 전체화면</button><span id="mult" class="tag hide"></span></div></header>
+<header><h1>맞고 칩 관리</h1><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="fsbtn fsx" onclick="fsToggle()">⛶ 전체화면</button><button type="button" class="fsbtn" id="newgbtn" style="background:#5a1e1e;color:#ffd6d6;border-color:#8a3a3a" onclick="resetAll()">↺ 새게임</button><button type="button" class="fsbtn tbg" id="logbtn" onclick="view='log';render()">📋 기록보기</button><button type="button" class="fsbtn tbg" id="ubtn" onclick="hUndo()">◀ 되돌리기</button><button type="button" class="fsbtn tbg" id="rbtn" onclick="hRedo()">다음 ▶</button><span id="mult" class="tag hide"></span></div></header>
 <div id="robar" class="robar hide"></div>
 <main id="app"></main>
 
@@ -1084,10 +1105,22 @@ if (typeof module!=='undefined') module.exports = L;
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
 var KEY='matgo_chip_v1', g=null, prev=null, view='main', st={}, RO=false, roT=0;
-function save(){ if (RO) return; localStorage.setItem(KEY, JSON.stringify({g:g, prev:prev})); }
+var UH=[], RH=[], LASTJ=null, HSKIP=false, UKEY='matgo_chip_undo2';
+function hJson(){ if(!g) return null; return JSON.stringify(g); }
+function hBtns(){ var u=document.getElementById('ubtn'), r=document.getElementById('rbtn'); if(u){ u.disabled=!UH.length; u.textContent='◀ 되돌리기'+(UH.length?' ('+UH.length+')':''); } if(r){ r.disabled=!RH.length; r.textContent='다음 ▶'+(RH.length?' ('+RH.length+')':''); } document.body.classList.toggle('nog', !g); }
+function save(){ if (RO) return; var j=hJson();
+  if(!g){ UH=[]; RH=[]; }
+  else if(HSKIP){ HSKIP=false; }
+  else if(LASTJ!==null && j!==LASTJ){ UH.push(LASTJ); if(UH.length>1000) UH.shift(); RH=[]; }
+  LASTJ=j; localStorage.setItem(KEY, JSON.stringify({g:g, prev:prev}));
+  try{ localStorage.setItem(UKEY, JSON.stringify({u:UH.slice(-40), r:RH.slice(-40)})); }catch(e){}
+  hBtns(); }
+function hGo(from,to){ if(!from.length) return; to.push(LASTJ); g=JSON.parse(from.pop()); LASTJ=hJson(); HSKIP=true; prev=null; if(typeof PA!=='undefined') PA=null; view='main'; st={}; render(); }
+function hUndo(){ if(!UH.length) return alert('되돌릴 것이 없어요'); hGo(UH,RH); }
+function hRedo(){ if(!RH.length) return alert('다시 할 것이 없어요'); hGo(RH,UH); }
 function load(){ if (RO) return; try{ var d=JSON.parse(localStorage.getItem(KEY)); if(d&&d.g){ g=d.g; prev=d.prev; if(!g.players||!g.players.length){ g=null; prev=null; return; }
     g.players.forEach(function(p,i){ if(!p||typeof p!=='object'){ g.players[i]={name:(i+1)+'번',bal:0,charges:0,invested:0}; return; } if(!isFinite(+p.bal)) p.bal=0; else p.bal=+p.bal; if(!isFinite(+p.invested)) p.invested=0; else p.invested=+p.invested; if(!isFinite(+p.charges)) p.charges=0; else p.charges=+p.charges; if(p.name==null) p.name=(i+1)+'번'; });
-    try{ L.negFix(g); }catch(e){} if(!g.chg) g.chg=[]; } }catch(e){ g=null; prev=null; } }
+    try{ L.negFix(g); }catch(e){} if(!g.chg) g.chg=[]; LASTJ=hJson(); HSKIP=true; try{ var u=JSON.parse(localStorage.getItem(UKEY)); if(u){ UH=u.u||[]; RH=u.r||[]; } }catch(e){} } }catch(e){ g=null; prev=null; } }
 function snap(){ prev = JSON.stringify(g); }
 function dashTap(i){
   if (view!=='main') return;
@@ -1097,36 +1130,85 @@ function dashTap(i){
 }
 function dashHtml(){
   if (!g||!g.players) return '';
-  var fc={}, seon=-1, lw=-1, el='';
-  try{ fc=L.fineCounts(g,true); }catch(e){} try{ seon=L.curSeon(g); }catch(e){} try{ lw=L.lastWinner(g); }catch(e){}
-  if (g.tierOn===true && g.t0){ var m=Math.max(0,Math.floor((Date.now()-g.t0)/60000)); el=' · 경과 '+Math.floor(m/60)+':'+('0'+(m%60)).slice(-2); }
+  var seon=-1, lw=-1, el='';
+  try{ seon=L.curSeon(g); }catch(e){} try{ lw=L.lastWinner(g); }catch(e){}
+  if (g.t0){ el=' · 경과 <span id="dashel">'+elHms(Date.now()-g.t0,true)+'</span>'; }
   var h='<div class="dash" id="dash"><div class="dtop"><span>'+((g.round||0)+1)+'판 · 점당 '+W(g.ppp)+el+'</span><span>모인 돈 '+W(L.pool(g))+'</span></div><div class="dgrid">';
   g.players.forEach(function(p,i){
-    var out=!L.live(g,i), neg=!out&&p.bal<=0, net=p.bal-p.invested, dd=(g.deadPick||{})[i]&&!out, gp=g.gpPick===i&&!out, tg='';
+    var out=!L.live(g,i), neg=!out&&p.bal<=0, net=p.bal-p.invested, tg='';
     if (lw===i) tg+='<span class="tg" style="background:#ffe08a">👑</span>';
     if (!out&&seon===i) tg+='<span class="tg" style="background:#7b3fa0;color:#fff">선</span>';
     if (out) tg+='<span class="tg" style="background:#c0392b;color:#fff">0원</span>';
     if (neg) tg+='<span class="tg" style="background:#e67e22;color:#fff">마이너스</span>';
-    var ro=(typeof RO!=='undefined'&&RO), c=L.totalCounts(g,i);
-    h+='<div class="dt'+(out?' out':'')+(seon===i&&!out?' dsd':'')+(gp?' dgp':'')+'"'+'><div class="dn">'+esc(p.name)+'</div><div class="db">'+W(p.bal)+'</div>'+
+    var c=L.totalCounts(g,i);
+    h+='<div class="dt'+(out?' out':'')+(seon===i&&!out?' dsd':'')+'"'+'><div class="dname"><span class="dn">'+esc(p.name)+'</span>'+lastAmtHtml(p.name)+'</div><div class="dbal"><span class="dballab">보유</span><div class="db">'+W(p.bal)+'</div></div>'+
       '<div class="dp '+(net>=0?'pl':'mi')+'">'+(net>=0?'+':'-')+W(Math.abs(net))+'</div>'+
       '<div class="ds">'+(tg||'&nbsp;')+'</div>'+
       '<div class="ds"><span class="dwin">승 <b>'+c.win+'</b></span> · 충전 '+p.charges+'회</div></div>';
   });
-  return h+'</div>'+evDockHtml()+'</div>';
+  return h+'</div></div>';
 }
+function amtShort(n){ n=Math.round(n); return (n>0?'+':n<0?'-':'')+Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function lastAmtHtml(name){
+  var nets=g&&g.lastHand&&g.lastHand.nets; if(!nets) return '';
+  var hit=null; nets.forEach(function(x){ if(x&&x.name===name&&x.amt!=null) hit=x.amt; });
+  if(hit==null) return '';
+  return '<span class="dlast '+(hit>0?'pl':hit<0?'mi':'')+'"><span class="dlastlab">전판</span><span class="dlastn">'+amtShort(hit)+'</span></span>';
+}
+function chgMaxUi(){ return (g.chg||[]).reduce(function(m,c){ return Math.max(m, c.id||0); }, 0); }
+function finishHand(before){
+  if(!g||!g.players) return;
+  var nets;
+  if(g.handMark&&g.handMark.bal&&g.handMark.bal.length===g.players.length){
+    var charged={};
+    (g.chg||[]).forEach(function(c){ if((c.id||0)>(g.handMark.chg||0)) charged[c.i]=(charged[c.i]||0)+(c.amt||0); });
+    nets=g.players.map(function(p,i){ return p.bal-(g.handMark.bal[i]||0)-(charged[i]||0); });
+  } else if(before&&before.length===g.players.length){
+    nets=g.players.map(function(p,i){ return p.bal-(before[i]||0); });
+  } else nets=g.players.map(function(){ return 0; });
+  g.lastHand={ n:g.round, nets:g.players.map(function(p,i){ return {name:p.name, amt:nets[i]||0}; }) };
+  g.handMark={ bal:g.players.map(function(p){ return p.bal; }), chg:chgMaxUi() };
+}
+var PA=null;
+function minTxt(m){ return (m>=60?Math.floor(m/60)+'시간':'')+(m%60?(m%60)+'분':''); }
+function pppAskCheck(){
+  if(g&&g.tierOn===true){ PA=null; return false; }
+  if(!g||(typeof RO!=='undefined'&&RO)||!g.t0||PA) return false;
+  var m=(Date.now()-g.t0)/60000, t=L.tiersOf(g), ms=[t[0].min,t[1].min], hit=-1, pa=g.pppAsk||{};
+  ms.forEach(function(x,k){ if(m>=x&&!pa[x]) hit=k; });
+  if(hit<0) return false; g.pppAsk=pa;
+  for(var k=0;k<hit;k++) g.pppAsk[ms[k]]=true;
+  var tgt=t[hit+1].ppp, inc=tgt>g.ppp?tgt-g.ppp:500;
+  PA={min:ms[hit], inc:inc}; return true;
+}
+function pppAskHtml(){ if(!PA||!g||g.tierOn===true) return '';
+  var bs='display:inline-block;width:auto;margin:4px;padding:10px 18px;font-size:20px;font-weight:700;border-radius:10px;border:0;';
+  return '<div class="evov" id="pppask"><div class="evbox" style="color:#222">'+
+   '<div style="font-size:26px;font-weight:800;color:#c0392b;margin:6px 0">⏰ '+minTxt(PA.min)+'이 경과되었습니다.</div>'+
+   '<div style="font-size:24px;font-weight:800;color:#7b3fa0;margin:8px 0 14px">점당 가격을 올릴까요?</div>'+
+   '<div style="font-size:22px;color:#222;margin:8px 0">현재 <b>'+W(g.ppp)+'</b> / <b style="color:#2a7a4a">+'+W(PA.inc)+'</b></div>'+
+   '<div style="font-size:26px;font-weight:800;color:#c00;margin:4px 0 10px">→ '+W(g.ppp+PA.inc)+'</div>'+
+   '<div><button style="'+bs+'background:#ddd;color:#222" onclick="pppInc(-500)">-500</button><button style="'+bs+'background:#ddd;color:#222" onclick="pppInc(500)">+500</button></div>'+
+   '<div style="margin-top:12px"><button id="pppok" style="'+bs+'background:#7b3fa0;color:#fff;font-size:24px;padding:12px 30px" onclick="pppAskDo(true)">적용</button><button id="pppno" style="'+bs+'background:#555;color:#fff" onclick="pppAskDo(false)">이번엔 그대로</button></div></div></div>'; }
+function pppInc(d){ if(!PA) return; PA.inc=Math.max(500, (L.unitAmt(PA.inc+d)||500)); render(); }
+function pppAskDo(yes){ if(!PA) return; var min=PA.min, inc=PA.inc; PA=null; g.pppAsk=g.pppAsk||{};
+  if(yes){ snap(); var old=g.ppp; g.ppp=L.unitAmt(old+inc)||old; g.log.unshift({t:'점당', r:g.round, txt:'점당 금액 변경: '+W(old)+' → '+W(g.ppp)+' (첫 충전 후 '+minTxt(min)+' 경과 알림)'}); }
+  g.pppAsk[min]=true; save(); render(); }
+function elHms(ms,short){ var t=Math.max(0,Math.floor(ms/1000)), h=Math.floor(t/3600), m=Math.floor(t/60)%60, s=t%60, z=function(x){ return ('0'+x).slice(-2); };
+  return short ? h+':'+z(m)+':'+z(s) : h+'시간 '+z(m)+'분 '+z(s)+'초'; }
+setInterval(function(){ try{ if(!g||!g.t0||RO||view!=='main') return; var d=document.getElementById('dashel'); if(d) d.textContent=elHms(Date.now()-g.t0,true); var e=document.getElementById('tierbar'); if(e) e.innerHTML=tierBarHtml(); }catch(err){} }, 1000);
 // 접은 이벤트: 대시보드(상단 고정) 아랫줄에 고정 표시, 누르면 전체 팝업 다시
 function evDockHtml(){ return ''; }
 function tierBarHtml(){
   if (!g) return '';
   var ai=L.allIn(g); if (ai.length) return '<b style="color:#c00">'+esc(ai.join(', '))+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요</b>';
-  if (g.tierOn!==true) return '';
+  if (g.tierOn!==true){ if(!g.t0) return ''; return '경과 '+elHms(Date.now()-g.t0)+' · 점당 '+W(g.ppp)+' (수동)'; }
   var tr=L.tiersOf(g);
   if (!g.t0) return '시간대별 점당 자동: 첫 충전을 누르면 시간이 시작돼요 ('+tr[0].min+'분까지 '+W(tr[0].ppp)+' → '+tr[1].min+'분까지 '+W(tr[1].ppp)+' → 이후 '+W(tr[2].ppp)+')';
   var now=Date.now(), m=Math.floor((now-g.t0)/60000), nx=L.nextTier(g, now), lim=180-m;
-  return '경과 '+Math.floor(m/60)+'시간 '+('0'+(m%60)).slice(-2)+'분 · 점당 '+W(L.tierPpp(g, now))+(nx?' · '+nx.left+'분 뒤 '+W(nx.ppp):' (최종 단계)')+(lim>0?' · 3시간까지 '+Math.floor(lim/60)+'시간 '+('0'+(lim%60)).slice(-2)+'분':' · 3시간 경과');
+  return '경과 '+elHms(now-g.t0)+' · 점당 '+W(L.tierPpp(g, now))+(nx?' · '+nx.left+'분 뒤 '+W(nx.ppp):' (최종 단계)')+(lim>0?' · 3시간까지 '+Math.floor(lim/60)+'시간 '+('0'+(lim%60)).slice(-2)+'분':' · 3시간 경과');
 }
-setInterval(function(){ try{ if(!g||RO||view!=='main') return; if(L.syncPpp(g, Date.now())){ save(); render(); } else { var e=document.getElementById('tierbar'); if(e) e.innerHTML=tierBarHtml(); var d=document.getElementById('dash'); if(d) d.outerHTML=dashHtml(); } }catch(err){} }, 15000);
+setInterval(function(){ try{ if(!g||RO||view!=='main') return; if(pppAskCheck()){ save(); render(); } else if(L.syncPpp(g, Date.now())){ save(); render(); } else { var e=document.getElementById('tierbar'); if(e) e.innerHTML=tierBarHtml(); var d=document.getElementById('dash'); if(d) d.outerHTML=dashHtml(); } }catch(err){} }, 15000);
 // ===== 지난 정산 기록: 정산 화면을 열거나 초기화하기 전에 폰에 저장 (초기화해도 남음, 최근 50개) =====
 var HKEY='matgo_chip_hist';
 function histGet(){ try{ return JSON.parse(localStorage.getItem(HKEY))||[]; }catch(e){ return []; } }
@@ -1184,6 +1266,7 @@ function RULES(){
 
 function render(){
   if (RO) return renderRO();
+  try{ hBtns(); }catch(e){}
   var m=$('mult');
   if (g && g.nextMult>1){ m.textContent='다음 판 x'+g.nextMult; m.classList.remove('hide'); } else m.classList.add('hide');
   if (view==='hist') return renderHist();
@@ -1208,7 +1291,7 @@ function start(){
   var ppp=+$('ppp').value, auto=$('tieron').checked;
   if (!auto && !(ppp>0)) return alert('금액을 확인해 주세요');
   if (!auto) ppp=L.unitAmt(ppp)||500;
-  g=L.newGame(names, 100000, auto ? 1500 : ppp); g.tierOn=auto; if (auto) g.ppp=L.tiersOf(g)[0].ppp; L.syncGwang(g); prev=null; view='main'; st={}; render();
+  g=L.newGame(names, 100000, auto ? 1500 : ppp); g.tierOn=auto; if (auto){ g.ppp=L.tiersOf(g)[0].ppp; PA=null; } g.handMark={bal:g.players.map(function(p){return p.bal;}), chg:0}; prev=null; view='main'; st={}; render();
 }
 
 function orderNote(){
@@ -1227,7 +1310,7 @@ function renderMain(){
     flash='<div class="flash">'+esc(g.players[lc.i].name)+' +'+W(lc.amt)+' 충전 완료 (잔액 '+W(g.players[lc.i].bal)+')'+
       (L.canUndoCharge(g,lc.id)?'<button class="b3 small" onclick="cancelCharge('+lc.id+')">방금 충전 취소</button>':'')+'</div>';
   }
-  var h=(g.admin?'<div class="flash" style="background:#b00020">관리자 모드 — 모든 규칙 검사 꺼짐 (어떤 버튼이든 누를 수 있어요)</div>'+adminHtml():'')+evHtml()+dashHtml()+flash+'<div id="tierbar" class="note" style="text-align:center;font-size:15px;margin:4px 0">'+tierBarHtml()+'</div><div class="grid">';
+  var h=(g.admin?'<div class="flash" style="background:#b00020">관리자 모드 — 모든 규칙 검사 꺼짐 (어떤 버튼이든 누를 수 있어요)</div>'+adminHtml():'')+(pppAskCheck(),pppAskHtml())+dashHtml()+flash+'<div id="tierbar" class="note" style="text-align:center;font-size:15px;margin:4px 0">'+tierBarHtml()+'</div><div class="grid">';
   g.players.forEach(function(p,i){
     var out=!L.live(g,i), neg=!out&&p.bal<=0;
     var dOn=false;
@@ -1461,7 +1544,7 @@ function renderVoid(){
    '<button class="b1" onclick="voidGo(true)">나가리, 다음 판 2배</button>'+
    '<button class="b3" onclick="view=\'main\';render()">취소</button></div>';
 }
-function voidGo(d){ if(view!=='void') return; var old=prev; snap(); var r=L.voidRound(g,d); if (r && r.ok===false){ prev=old; alert(r.msg); return; } view='main'; render(); }
+function voidGo(d){ if(view!=='void') return; var old=prev; var beforeB=g.players.map(function(p){ return p.bal; }); snap(); var r=L.voidRound(g,d); if (r && r.ok===false){ prev=old; alert(r.msg); return; } finishHand(beforeB); view='main'; render(); }
 function undo(){
   if(!prev) return alert('되돌릴 것이 없어요');
   if(!confirm('방금 한 것을 되돌릴까요?')) return;
@@ -1571,12 +1654,13 @@ function ppeokBox(){
 function renderS2(){
   var h='<div class="box"><h2>2단계: 점수와 옵션</h2><p>'+esc(g.players[st.w].name)+' 님 승</p>'+
     numBox('sc','score','점수 (고 보너스 빼고)')+
-    numBox('sgo','go','고 몇 번?')+numBox('ssh','shake','흔들기 몇 번?')+numBox('sbo','bomb','폭탄 몇 번?')+'</div>';
+    numBox('sgo','go','고 몇 번?')+numBox('ssh','shake','흔들기 몇 번?')+numBox('sbo','bomb','폭탄 몇 번?')+
+    '<label class="ck"><input type="checkbox" '+(st.giveup?'checked':'')+' onchange="st.giveup=this.checked">총통 포기하고 진행 (x'+L.giveupInfo(g)[0]+', '+L.giveupInfo(g)[1].replace('총통 포기: ','')+')</label></div>';
   Object.keys(st.lo).forEach(function(i){
     var o=st.lo[i];
     h+='<div class="box"><h2>'+esc(g.players[i].name)+' (잔액 '+W(g.players[i].bal)+')</h2>';
     [['pi','피박'],['gwang','광박'],['meong','멍박'],['gobak','고박 (고 불렀다 짐)']].forEach(function(a){
-      h+='<label class="ck"><input type="checkbox" '+(o[a[0]]?'checked':'')+' onchange="st.lo['+i+'].'+a[0]+'=this.checked">'+a[1]+'</label>';
+      h+='<label class="ck"><input type="checkbox" '+(o[a[0]]?'checked':'')+' onchange="'+(a[0]==='meong'?'Object.keys(st.lo).forEach(function(k){st.lo[k].meong=this.checked;},this);render()':'st.lo['+i+'].'+a[0]+'=this.checked')+'">'+a[1]+'</label>';
     });
     h+='</div>';
   });
@@ -1595,7 +1679,7 @@ function toS3(){
 }
 function curSeon(){ return st.seon!==undefined ? st.seon : (st.order ? st.order[0] : undefined); }
 function curRes(){
-  return L.calcRound(g, st.w, {chongtong:!!st.ct, ctPts:st.ct?st.ctPts:0, ctName:st.ct?st.ctName:'', ppeokWin:false, ppeokNWin:false, giveup:false, score:st.score, go:st.go, shake:st.shake, bomb:st.bomb, 
+  return L.calcRound(g, st.w, {chongtong:!!st.ct, ctPts:st.ct?st.ctPts:0, ctName:st.ct?st.ctName:'', ppeokWin:false, ppeokNWin:false, giveup:!!st.giveup, score:st.score, go:st.go, shake:st.shake, bomb:st.bomb, 
     ppeoks: [], seated: actList(),
     losers:Object.keys(st.lo).map(function(i){ var o=st.lo[i]; return {idx:+i, pi:o.pi, gwang:o.gwang, meong:o.meong, gobak:o.gobak}; }),
     seon: curSeon(),
@@ -1622,7 +1706,9 @@ function applyIt(){
   if(view!=='s3' || !st || !st.lo) return;
   var r=curRes(); snap();
   if (st.order) g.order=st.order.slice();
+  var beforeB=g.players.map(function(p){ return p.bal; });
   L.applyRound(g, r, L.roundNote(g, r, {score:st.score, go:st.go, giveup:false, restNames:[], deadNames:[]}));
+  finishHand(beforeB);
   delete g.evNow; delete g.evMin; delete g.evPending;
   st={}; view='main';
   var ai=L.allIn(g); if (ai.length){ render(); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; } render();
@@ -1632,7 +1718,7 @@ function renderLog(){
   var h='<div class="box"><h2>기록</h2>';
   if(!g.log.length) h+='<p>아직 기록이 없어요</p>';
   g.log.forEach(function(l){ var c=(l.t==='충전'||l.t==='충전 취소'), f=(l.t==='벌금'||l.t==='벌금 취소'), pk=(l.t==='뻑'); h+='<div class="log"'+(c?' style="color:#1d6f65"':(f?' style="color:#7a2e2e"':(pk?' style="color:#1d3f8a"':'')))+'>'+(c?'[충전] ':(f?'[벌금] ':(pk?'[뻑] ':(l.t==='판'?'👑 ':''))))+(f?L.roundTag(g,(+l.r||0)+1)+' · ':(l.r?l.r+'판 · ':''))+esc(l.txt)+'</div>'; });
-  h+='<button class="b3" onclick="view=\'chg\';render()">충전 내역 보기</button><button class="b3" onclick="view=\'main\';render()">돌아가기</button></div>';
+  h+='<button class="b3" onclick="view=\'chg\';render()">충전 내역 보기</button><button class="b3" id="loghist" onclick="st.hid=0;view=\'hist\';render()">지난 정산 기록 보기</button><button class="b3" onclick="view=\'main\';render()">돌아가기</button></div>';
   app.innerHTML=h;
 }
 function renderSet(){
@@ -1642,14 +1728,15 @@ function renderSet(){
    '<p>2단계 점당 (원) / 몇 분까지</p><input type="number" id="st2" value="'+L.tiersOf(g)[1].ppp+'"> <input type="number" id="stm2" value="'+L.tiersOf(g)[1].min+'">'+
    '<p>3단계 점당 (원, 그 이후)</p><input type="number" id="st3" value="'+L.tiersOf(g)[2].ppp+'">'+
    '<p>총통 승 점수 (점)</p><input type="number" id="sct" value="'+(g.ctScore||10)+'">'+
+   '<p>총통 포기 진행 배수</p><select id="sgu" style="font-size:22px;padding:10px;width:100%;border-radius:10px"><option value="2" '+(g.giveupMult!==4?'selected':'')+'>2배 (폭탄)</option><option value="4" '+(g.giveupMult===4?'selected':'')+'>4배 (흔들기+폭탄)</option></select>'+
    '<button class="b2" onclick="saveSet()">저장</button>'+
    '<button class="b3" onclick="st.hid=0;view=\'hist\';render()">지난 정산 기록 보기</button>'+
    '<button class="b1" onclick="resetAll()">전체 초기화 (새 게임)</button>'+
    '<button class="b3" onclick="view=\'main\';render()">돌아가기</button></div>';
   app.innerHTML=h;
 }
-function saveSet(){ var p=L.unitAmt(+$('sp').value), c=+$('sct').value; if(!(p>0)) return alert('금액을 확인해 주세요'); if(!(c>0)) return alert('총통 점수를 확인해 주세요'); var t1=L.unitAmt(+$('st1').value),t2=L.unitAmt(+$('st2').value),t3=L.unitAmt(+$('st3').value),m1=+$('stm1').value,m2=+$('stm2').value; if(!(t1>0&&t2>0&&t3>0&&m1>0&&m2>m1)) return alert('시간대 금액과 분(2단계 분이 1단계보다 커야 해요)을 확인해 주세요'); snap(); g.tierOn=$('stier').checked; g.tiers=[{min:m1,ppp:t1},{min:m2,ppp:t2},{min:null,ppp:t3}]; g.ppp=p; if(g.tierOn&&L.syncPpp(g,Date.now())){} L.syncGwang(g); g.ctScore=c; view='main'; render(); }
-function resetAll(){ if(!confirm('모든 기록을 지우고 새로 시작할까요? (정산 기록은 "지난 정산 기록"에 자동 저장돼요)')) return; if(!confirm('정말 지울까요?')) return; histSave(); g=null; prev=null; localStorage.removeItem(KEY); view='main'; render(); }
+function saveSet(){ var p=L.unitAmt(+$('sp').value), c=+$('sct').value; if(!(p>0)) return alert('금액을 확인해 주세요'); if(!(c>0)) return alert('총통 점수를 확인해 주세요'); var t1=L.unitAmt(+$('st1').value),t2=L.unitAmt(+$('st2').value),t3=L.unitAmt(+$('st3').value),m1=+$('stm1').value,m2=+$('stm2').value; if(!(t1>0&&t2>0&&t3>0&&m1>0&&m2>m1)) return alert('시간대 금액과 분(2단계 분이 1단계보다 커야 해요)을 확인해 주세요'); snap(); g.tierOn=$('stier').checked; g.tiers=[{min:m1,ppp:t1},{min:m2,ppp:t2},{min:null,ppp:t3}]; g.ppp=p; if(g.tierOn&&L.syncPpp(g,Date.now())){} L.syncGwang(g); g.ctScore=c; g.giveupMult=+$('sgu').value===4?4:2; view='main'; render(); }
+function resetAll(){ if(!confirm('모든 기록을 지우고 새로 시작할까요? (정산 기록은 "지난 정산 기록"에 자동 저장돼요)')) return; if(!confirm('정말 지울까요?')) return; histSave(); g=null; prev=null; PA=null; UH=[]; RH=[]; LASTJ=null; HSKIP=false; localStorage.removeItem(KEY); try{ localStorage.removeItem(UKEY); }catch(e){} view='main'; render(); }
 
 function capNote(r){ return r.short ? '<br><span class="capnote" style="font-size:16px;color:#b35c00">실제 손익 '+W(r.rawNet)+' → 충전금액 '+W(r.invested)+'까지만 냄 (부족분 '+W(r.short)+' 안 냄'+((r.cutTo||[]).length?': '+r.cutTo.map(function(c){ return esc(g.players[c.i].name)+' '+W(c.amt); }).join(', ')+' 덜 받음':'')+')</span>' : (r.cut ? '<br><span class="capnote" style="font-size:16px;color:#b35c00">실제 손익 '+(r.rawNet>0?'+':'')+W(r.rawNet)+' → 마이너스로 받은 돈 중 못 받는 '+W(r.cut)+' 빼고</span>' : ''); }
 function renderEnd(){
