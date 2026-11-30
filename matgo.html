@@ -491,31 +491,76 @@ var L = (function(){
     var n = function(a){ return (a||[]).filter(function(x){ return x.i===i; }).length; };
     return {fine:n(g.fines), fool:n(g.fools), gw:n(g.gws), pk:n(g.pks)+pkChains(g,i).length, win:(g.players[i]&&g.players[i].wins)||0};
   }
-  // ===== 맞고 정식: 첫뻑 7점, 연뻑(2연뻑) 14점, 첫따닥 7점을 상대에게서 바로 받음 (점수 x 지금 점당, 상대 잔액 한도) =====
+  // 한게임 신맞고: 첫뻑 7, 이어진 2연뻑 +14, 3연뻑 +21 (합 42). 끊긴 뻑은 매번 7. 세 번째 뻑이면 그 사람이 승리(승리 점수 7, 배수는 판 정산).
   var MBONUS = {pk1:{name:'첫뻑', pts:7}, pk2:{name:'연뻑', pts:14}, tt1:{name:'첫따닥', pts:7}};
+  var CHAIN_PTS = [0, 7, 14, 21];
+  function chainSumPts(level){ var s=0; for (var k=1;k<=level;k++) s+=CHAIN_PTS[k]; return s; }
   function mbonusFrom(g, i){ for (var j=0;j<g.players.length;j++) if (j!==i && live(g, j)) return j; if (g.admin) for (var k=0;k<g.players.length;k++) if (k!==i) return k; return -1; }
   function mbPaid(g, i, kinds){
     var s = 0;
     (g.mbs||[]).forEach(function(r){ if (!r || r.r!==(g.round||0)+1 || r.i!==i) return; if (kinds && kinds.indexOf(r.kind)<0) return; s += r.pay||0; });
     return s;
   }
+  function mbList(g, i){ return (g.mbs||[]).filter(function(r){ return r && r.r===(g.round||0)+1 && r.i===i && r.kind!=='tt1'; }); }
+  function mbChainState(g, i){
+    var list = mbList(g, i);
+    if (!list.length) return {count:0, level:0, paid:0, chainId:0};
+    var last = list[list.length-1];
+    if (!last.chain) return {count:list.length, level:0, paid:0, chainId:0};
+    var paid = 0, level = 0;
+    for (var k=list.length-1;k>=0;k--){
+      if (list[k].chainId!==last.chainId) break;
+      paid += list[k].pay||0;
+      if ((list[k].chain||0)>level) level = list[k].chain;
+    }
+    return {count:list.length, level:level, paid:paid, chainId:last.chainId};
+  }
+  function mbWinInfo(count, level){
+    if (count<3) return null;
+    var yeon = level>=3;
+    return {score:7, yeon:yeon, chainPts: yeon ? 42 : 0};
+  }
   function mbonus(g, i, kind, now){
     var b = MBONUS[kind], p = g.players[i]; if (!b || !p) return {ok:false};
     if (!live(g, i) && !g.admin) return {ok:false, msg:p.name+' 님은 잔액이 0원이에요. 먼저 충전해 주세요'};
     var j = mbonusFrom(g, i); if (j<0) return {ok:false, msg:'상대가 없어요'};
-    var ppp = unitAmt(g.ppp)||g.ppp, target = unitAmt(b.pts * ppp);
-    var already = (kind==='pk1' || kind==='pk2') ? mbPaid(g, i, ['pk1','pk2']) : mbPaid(g, i, [kind]);
-    var delta = Math.max(0, target - already);
-    if (!(delta>0)) return {ok:true, rec:null, pay:0, capped:false, msg:p.name+' 님 '+b.name+'은 이미 보유머니에 반영돼 있어요'};
-    var q = g.players[j], pay = capPay(delta, q.bal);
+    var ppp = unitAmt(g.ppp)||g.ppp, q = g.players[j];
+    if (kind==='tt1'){
+      var alreadyT = mbPaid(g, i, ['tt1']);
+      var targetT = unitAmt(7 * ppp);
+      var deltaT = Math.max(0, targetT - alreadyT);
+      if (!(deltaT>0)) return {ok:true, rec:null, pay:0, capped:false, msg:p.name+' 님 첫따닥은 이미 보유머니에 반영돼 있어요'};
+      var payT = capPay(deltaT, q.bal);
+      if (!payT) return {ok:false, msg:q.name+' 님 잔액이 없어서 낼 돈이 없어요'};
+      q.bal -= payT; p.bal += payT;
+      if (!g.mbs) g.mbs = [];
+      var recT = {t: now || Date.now(), r: g.round+1, i:i, from:j, kind:'tt1', pts:7, ppp:ppp, each:targetT, pay:payT};
+      g.mbs.push(recT);
+      g.log.unshift({t:'뻑', r:g.round+1, txt:p.name+' 첫따닥 7점: '+q.name+' → '+p.name+' '+won(payT)+(payT<deltaT?' (잔액만큼)':'')});
+      return {ok:true, rec:recT, capped: payT<deltaT, pay:payT, msg:p.name+' 님 첫따닥! '+q.name+' 님이 '+won(payT)+' 줬어요'+(payT<deltaT?' (있는 만큼)':'')};
+    }
+    var stt = mbChainState(g, i);
+    if (stt.count>=3) return {ok:true, rec:null, pay:0, capped:false, msg:p.name+' 님은 이번 판 뻑이 이미 3번이에요'};
+    var chainId = stt.chainId, level = stt.level, paid = stt.paid, pts, newLevel, name;
+    if (kind==='pk1'){
+      newLevel = 1; pts = 7; name = '첫뻑'; chainId = (now || Date.now()); paid = 0;
+    } else {
+      if (level<1) return {ok:false, msg:'연뻑은 첫뻑 다음에 눌러 주세요'};
+      if (level>=3) return {ok:true, rec:null, pay:0, capped:false, msg:'3연뻑까지 이미 반영돼 있어요'};
+      newLevel = level + 1; pts = CHAIN_PTS[newLevel]; name = newLevel===2 ? '2연뻑' : '3연뻑';
+    }
+    var target = unitAmt(chainSumPts(newLevel) * ppp);
+    var delta = Math.max(0, target - paid);
+    if (!(delta>0)) return {ok:true, rec:null, pay:0, capped:false, msg:p.name+' 님 '+name+'은 이미 보유머니에 반영돼 있어요'};
+    var pay = capPay(delta, q.bal);
     if (!pay) return {ok:false, msg:q.name+' 님 잔액이 없어서 낼 돈이 없어요'};
     q.bal -= pay; p.bal += pay;
     if (!g.mbs) g.mbs = [];
-    var rec = {t: now || Date.now(), r: g.round+1, i:i, from:j, kind:kind, pts:b.pts, ppp:ppp, each:target, pay:pay};
+    var rec = {t: now || Date.now(), r: g.round+1, i:i, from:j, kind:newLevel===1?'pk1':(newLevel===2?'pk2':'pk3'), pts:pts, chain:newLevel, chainId:chainId, ppp:ppp, each:target, pay:pay};
     g.mbs.push(rec);
-    var txt = p.name+' '+b.name+' '+b.pts+'점: '+q.name+' → '+p.name+' '+won(pay)+(pay<delta?' (잔액만큼 '+won(pay)+', 목표 '+won(delta)+')':'');
-    g.log.unshift({t:'뻑', r:g.round+1, txt:txt});
-    return {ok:true, rec:rec, capped: pay<delta, pay:pay, msg: p.name+' 님 '+b.name+'! '+q.name+' 님이 '+won(pay)+' 줬어요'+(pay<delta?' (있는 만큼)':'')};
+    var win = mbWinInfo(stt.count+1, newLevel);
+    g.log.unshift({t:'뻑', r:g.round+1, txt:p.name+' '+name+' '+pts+'점: '+q.name+' → '+p.name+' '+won(pay)+(pay<delta?' (잔액만큼 '+won(pay)+')':'')+(win?(win.yeon?' · 3연뻑 승리':' · 3뻑 승리'):'')});
+    return {ok:true, rec:rec, capped: pay<delta, pay:pay, win:win, msg: p.name+' 님 '+name+'! '+q.name+' 님이 '+won(pay)+' 줬어요'+(pay<delta?' (있는 만큼)':'')+(win?(win.yeon?' 3연뻑으로 이 판이 끝나요.':' 3뻑으로 이 판이 끝나요.'):'')};
   }
   function allIn(g){ var ng = g.neg||{}; return g.players.filter(function(p,i){ return p.invested>0 && p.bal<=0 && !ng[i]; }).map(function(p){ return p.name; }); }
   function undoCharge(g, id){
@@ -1075,7 +1120,7 @@ var L = (function(){
       throw new Error('잘못된 링크');
     }).then(function(b){ return cleanState(JSON.parse(new TextDecoder().decode(b))); });
   }
-  return {unitAmt:unitAmt,floor500:floor500,chargeCap:chargeCap,split500:split500,live:live,markNeg:markNeg,negFix:negFix,gwClear:gwClear,giveBack:giveBack,takeBack:takeBack,MBONUS:MBONUS,mbonus:mbonus,mbonusFrom:mbonusFrom,syncGwang:syncGwang,adminSet:adminSet,EVENTS:EVENTS,eventApply:eventApply,totalCounts:totalCounts,tiersOf:tiersOf,tierPpp:tierPpp,nextTier:nextTier,syncPpp:syncPpp,allIn:allIn,roundTouched:roundTouched,restFull:restFull,encodeState:encodeState,decodeState:decodeState,packState:packState,won:won,roundPlayers:roundPlayers,autoSeat:autoSeat,seatOrder:seatOrder,simpleSeat:simpleSeat,gwangCalc:gwangCalc,gwangFormula:gwangFormula,gwangPriceOf:gwangPriceOf,gwangPayerText:gwangPayerText,gwangMode:gwangMode,giveupInfo:giveupInfo,ppeokScoreOf:ppeokScoreOf,ppeokMultOf:ppeokMultOf,ppeokPoints:ppeokPoints,ppeokCalc:ppeokCalc,ppeokNote:ppeokNote,ppeokPayerMode:ppeokPayerMode,ppeokPayerText:ppeokPayerText,PPEOK_NAMES:PPEOK_NAMES,ppeokNPts:ppeokNPts,ppeokChainPts:ppeokChainPts,ppeokName:ppeokName,pkChains:pkChains,pkChainText:pkChainText,roundNote:roundNote,CHARGE_AMTS:CHARGE_AMTS,newGame:newGame,active:active,goScore:goScore,calcRound:calcRound,applyRound:applyRound,voidRound:voidRound,charge:charge,canUndoCharge:canUndoCharge,undoCharge:undoCharge,lastCharge:lastCharge,gwStep:gwStep,foolStep:foolStep,foolText:foolText,foolCount:foolCount,foolAmtOf:foolAmtOf,pkRecPayer:pkRecPayer,pkTextItems:pkTextItems,pkImportText:pkImportText,pksFix:pksFix,curSeon:curSeon,pkMark:pkMark,pkRecDead:pkRecDead,lastWinner:lastWinner,setDead:setDead,resync:resync,syncDead:syncDead,deadOk:deadOk,resettle:resettle,gwText:gwText,gwCount:gwCount,gwCurRecs:gwCurRecs,gwPayers:gwPayers,pkStep:pkStep,pkText:pkText,pkPayers:pkPayers,pkFind:pkFind,pkCanUndo:pkCanUndo,FINE_KINDS:FINE_KINDS,fineAmtOf:fineAmtOf,finePreview:finePreview,fineText:fineText,fine:fine,canUndoFine:canUndoFine,undoFine:undoFine,lastFine:lastFine,lastFineOf:lastFineOf,fineIsCur:fineIsCur,fineRoundsFix:fineRoundsFix,roundTag:roundTag,fineKind:fineKind,fineCounts:fineCounts,chargeSummary:chargeSummary,pool:pool,settle:settle};
+  return {unitAmt:unitAmt,floor500:floor500,chargeCap:chargeCap,split500:split500,live:live,markNeg:markNeg,negFix:negFix,gwClear:gwClear,giveBack:giveBack,takeBack:takeBack,MBONUS:MBONUS,mbonus:mbonus,mbonusFrom:mbonusFrom,mbChainState:mbChainState,syncGwang:syncGwang,adminSet:adminSet,EVENTS:EVENTS,eventApply:eventApply,totalCounts:totalCounts,tiersOf:tiersOf,tierPpp:tierPpp,nextTier:nextTier,syncPpp:syncPpp,allIn:allIn,roundTouched:roundTouched,restFull:restFull,encodeState:encodeState,decodeState:decodeState,packState:packState,won:won,roundPlayers:roundPlayers,autoSeat:autoSeat,seatOrder:seatOrder,simpleSeat:simpleSeat,gwangCalc:gwangCalc,gwangFormula:gwangFormula,gwangPriceOf:gwangPriceOf,gwangPayerText:gwangPayerText,gwangMode:gwangMode,giveupInfo:giveupInfo,ppeokScoreOf:ppeokScoreOf,ppeokMultOf:ppeokMultOf,ppeokPoints:ppeokPoints,ppeokCalc:ppeokCalc,ppeokNote:ppeokNote,ppeokPayerMode:ppeokPayerMode,ppeokPayerText:ppeokPayerText,PPEOK_NAMES:PPEOK_NAMES,ppeokNPts:ppeokNPts,ppeokChainPts:ppeokChainPts,ppeokName:ppeokName,pkChains:pkChains,pkChainText:pkChainText,roundNote:roundNote,CHARGE_AMTS:CHARGE_AMTS,newGame:newGame,active:active,goScore:goScore,calcRound:calcRound,applyRound:applyRound,voidRound:voidRound,charge:charge,canUndoCharge:canUndoCharge,undoCharge:undoCharge,lastCharge:lastCharge,gwStep:gwStep,foolStep:foolStep,foolText:foolText,foolCount:foolCount,foolAmtOf:foolAmtOf,pkRecPayer:pkRecPayer,pkTextItems:pkTextItems,pkImportText:pkImportText,pksFix:pksFix,curSeon:curSeon,pkMark:pkMark,pkRecDead:pkRecDead,lastWinner:lastWinner,setDead:setDead,resync:resync,syncDead:syncDead,deadOk:deadOk,resettle:resettle,gwText:gwText,gwCount:gwCount,gwCurRecs:gwCurRecs,gwPayers:gwPayers,pkStep:pkStep,pkText:pkText,pkPayers:pkPayers,pkFind:pkFind,pkCanUndo:pkCanUndo,FINE_KINDS:FINE_KINDS,fineAmtOf:fineAmtOf,finePreview:finePreview,fineText:fineText,fine:fine,canUndoFine:canUndoFine,undoFine:undoFine,lastFine:lastFine,lastFineOf:lastFineOf,fineIsCur:fineIsCur,fineRoundsFix:fineRoundsFix,roundTag:roundTag,fineKind:fineKind,fineCounts:fineCounts,chargeSummary:chargeSummary,pool:pool,settle:settle};
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
@@ -1172,8 +1217,8 @@ function RULES(){
  '<p><b>배수</b>: 흔들기·폭탄은 한 번마다 2배. 피박·광박·멍박은 각 2배. 고박(고 하고 짐)은 추가 2배 없이, 진 사람 몫을 고박 한 사람이 혼자 내요.</p>'+
  '<p><b>나가리</b>: 돈은 안 오가고, 다음 판이 2배예요. 또 나가리면 또 2배 (최대 8배).</p>'+
  '<p><b>총통</b>: 같은 월 4장이면 '+ct+'점으로 바로 이겨요.</p>'+
- '<p><b>뻑·따닥</b>: 첫뻑 7점, 연뻑 14점, 첫따닥 7점은 카드 버튼을 누르면 상대 보유머니에서 바로 빠져요. 연뻑은 첫뻑을 이미 받았으면 모자란 점수만 더 받아요. 잔액이 모자라면 500원 단위로 있는 만큼만 내고, 판 점수에서 같은 돈은 또 빼지 않아요.</p>'+
- '<p><b>3뻑</b>: 한 판에 뻑 3번이면 바로 끝나요. 3뻑 승 7점, 3연뻑 승 28점 (3연뻑 21점 + 3뻑 7점).</p>'+
+ '<p><b>뻑·따닥</b>: 첫뻑 7점, 이어서 연뻑을 누르면 2연뻑 14점이 더 빠지고, 연뻑을 한 번 더 누르면 3연뻑 21점이 더 빠져요 (7+14+21=42). 끊고 다시 첫뻑이면 7점만 더 빠져요. 첫따닥은 7점 한 번. 잔액이 모자라면 500원 단위로 있는 만큼만 내요.</p>'+
+ '<p><b>3뻑</b>: 한 판에 뻑이 3번이면 그 사람이 바로 이겨요. 끊긴 3뻑 승리는 7점. 연속 3연뻑은 사슬 42점에 승리 7점을 더해 49점이에요. 승리 7점만 판 정산(나가리 배수, 시드머니 상한)으로 내고, 이미 빠진 뻑 돈은 상한 밖에 있어요.</p>'+
  '<p style="font-size:12px;color:#888">패 그림: Wikimedia Commons Hwatu (CC BY-SA 4.0)</p>'+
  '<p><b>충전</b>: 모두 0원으로 시작해요. 카드의 +1만원·+5만원·+10만원으로 충전해요.</p>'+
  '<p><b>선</b>: 이긴 사람이 다음 판 선이에요. 나가리면 그대로예요.</p>'+
@@ -1218,7 +1263,8 @@ function orderNote(){
 }
 function renderMain(){
   var lc=L.lastCharge(g), flash='', lf=null;
-  if (st.pkMsg){ flash+='<div class="flash pkflash" style="background:#1d3f8a">'+esc(st.pkMsg)+(st.pkWarn?'<br><span style="color:#ffd166">'+esc(st.pkWarn)+'</span>':'')+'</div>'; }
+  if (st.p3) flash+=p3Html();
+  else if (st.pkMsg){ flash+='<div class="flash pkflash" style="background:#1d3f8a">'+esc(st.pkMsg)+(st.pkWarn?'<br><span style="color:#ffd166">'+esc(st.pkWarn)+'</span>':'')+'</div>'; }
   if (lf && st.fineFlash===lf.id){
     flash='<div class="flash" style="background:#7a2e2e">'+esc(L.fineText(g,lf))+(st.fineWarn?'<br><span style="color:#ffd166">'+esc(st.fineWarn)+'</span>':'')+
       (L.canUndoFine(g,lf.id)?'<button class="b3 small" onclick="cancelFine('+lf.id+')">방금 벌금 취소</button>':'')+'</div>';
@@ -1246,9 +1292,22 @@ function renderMain(){
   app.innerHTML=h;
 }
 // 첫뻑·연뻑·첫따닥: 누르면 바로 상대에게서 받음 (되돌리기 가능)
-function mbRow(i){ var p=g.players[i], dis=((!L.live(g,i)&&!g.admin)||L.mbonusFrom(g,i)<0)?' disabled':'';
-  return '<div class="mbrow">'+['pk1','pk2','tt1'].map(function(k){ var b=L.MBONUS[k]; return '<button class="mbb mb_'+k+'"'+dis+' onclick="mbUI('+i+',\''+k+'\')">'+b.name+'<br>'+b.pts+'점</button>'; }).join('')+'</div>'; }
-function mbUI(i,k){ var tmp=JSON.stringify(g), r=L.mbonus(g,i,k); if(!r.ok){ if(r.msg) alert(r.msg); return; } if(!(r.pay>0)){ st={pkMsg:r.msg}; render(); return; } prev=tmp; st={pkMsg:r.msg}; render(); }
+function mbRow(i){ var dis=((!L.live(g,i)&&!g.admin)||L.mbonusFrom(g,i)<0)?' disabled':'';
+  var yeonPts = (L.mbChainState(g,i).level>=2)?21:14;
+  return '<div class="mbrow">'+['pk1','pk2','tt1'].map(function(k){ var b=L.MBONUS[k]; var pts=k==='pk2'?yeonPts:b.pts; return '<button class="mbb mb_'+k+'"'+dis+' onclick="mbUI('+i+',\''+k+'\')">'+b.name+'<br>'+pts+'점</button>'; }).join('')+'</div>'; }
+function p3Html(){ if(!st.p3||!g) return ''; var p=st.p3, nm=esc(g.players[p.i].name);
+  var line=p.yeon?'3연뻑 승리. 바로 받은 42점 + 승리 7점 = 49점':'3뻑 승리. 승리 점수 7점';
+  var mult=(g.nextMult||1)>1?' 나가리 x'+g.nextMult+'는 승리 7점에 곱해요.':'';
+  return '<div class="flash" id="p3win" style="background:#1d3f8a"><b>'+nm+' 님 '+line+'.</b>'+mult+'<br><button class="b1" id="p3go" onclick="mbWinGo('+p.i+','+(p.yeon?1:0)+')">3뻑 승리로 끝내기</button></div>'; }
+function mbUI(i,k){ var tmp=JSON.stringify(g), r=L.mbonus(g,i,k); if(!r.ok){ if(r.msg) alert(r.msg); return; } if(r.pay>0) prev=tmp; st={pkMsg:r.msg}; if(r.win) st.p3={i:i, yeon:!!r.win.yeon, score:r.win.score}; render(); }
+function mbWinGo(i, yeon){
+  var losers=g.players.map(function(p,j){return j;}).filter(function(j){ return j!==i && L.live(g,j); });
+  if(!losers.length) return alert('상대가 없어요');
+  var res=L.calcRound(g, i, {score:7, go:0, shake:0, bomb:0, losers:losers.map(function(j){ return {idx:j}; })});
+  snap();
+  L.applyRound(g, res, (yeon?'3연뻑 승 (사슬 42점은 이미 반영, 승리 7점) ':'3뻑 승 (7점) ')+g.players[i].name+' '+L.won(res.total));
+  st={}; view='main'; render();
+}
 function fineCnt(c){ return '<div class="fcnt">벌금 '+c.n+'회'+(c.paid||c.got?'<br>낸 벌금 '+(c.paid?'-':'')+W(c.paid)+' / 받은 벌금 '+(c.got?'+':'')+W(c.got):'')+'</div>'; }
 // 벌금: 누르면 바로 반영. 누른 사람이 잔액 있는 나머지 전원에게 벌금 금액씩. 잔액 한도는 뻑 정산과 같은 방식
 // 카드의 광팔이 체크: 한 번에 한 명, 다시 누르면 해제. 판 끝 화면의 선·광팔이 설정과 같은 상태(g.gpPick)
@@ -1512,7 +1571,7 @@ function renderS1(){
   h+='</div>';
   h+='<div class="box"><h2>1단계: 누가 이겼나요?</h2>';
   rp.play.forEach(function(i){ h+='<button class="pick '+(st.w===i?'on':'')+'" onclick="st.w='+i+';render()">'+esc(g.players[i].name)+'</button>'; });
-  h+='<button class="b1" onclick="toS2()">다음</button><button class="b4" onclick="toCT()">총통 승 ('+(g.ctScore||10)+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3\')">3뻑 승 (7점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3c\')">3연뻑 승 (28점, 바로 계산)</button><p class="s1help" style="font-size:15px;color:#555">3연뻑 28점 = 3연뻑 21점 + 3뻑 7점. 첫뻑 7점·연뻑 14점은 카드 버튼으로 이미 받았어요.</p><button class="b3" onclick="view=\'main\';render()">취소</button></div>';
+  h+='<button class="b1" onclick="toS2()">다음</button><button class="b4" onclick="toCT()">총통 승 ('+(g.ctScore||10)+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3\')">3뻑 승 (7점, 바로 계산)</button><button class="b4" onclick="toCT(\'p3c\')">3연뻑 승 (승리 7점)</button><p class="s1help" style="font-size:15px;color:#555">연속 3연뻑은 버튼으로 42점(7+14+21)을 이미 받고, 승리는 7점입니다. 끊긴 3뻑 승리도 7점입니다. 나가리 배수는 승리 7점에 곱해요.</p><button class="b3" onclick="view=\'main\';render()">취소</button></div>';
   app.innerHTML=h;
 }
 function checkS1(){
@@ -1525,7 +1584,12 @@ function checkS1(){
 }
 function toCT(pw){
   var losers=checkS1(); if(!losers) return;
-  st.ct=true; st.ppw=false; st.pnw=false; st.ctPts=pw==='p3'?7:(pw==='p3c'?28:0); st.ctName=pw==='p3'?'3뻑 승':(pw==='p3c'?'3연뻑 승':''); st.lo={}; losers.forEach(function(i){ st.lo[i]={}; });
+  if (pw==='p3' || pw==='p3c'){
+    st.ct=false; st.ctName=pw==='p3c'?'3연뻑 승':'3뻑 승'; st.score=7; st.go=0; st.shake=0; st.bomb=0; st.lo={};
+    losers.forEach(function(i){ st.lo[i]={pi:false,gwang:false,meong:false,gobak:false}; });
+    view='s3'; render(); return;
+  }
+  st.ct=true; st.ppw=false; st.pnw=false; st.ctPts=0; st.ctName=''; st.lo={}; losers.forEach(function(i){ st.lo[i]={}; });
   view='s3'; render();
 }
 function toS2(){
@@ -1602,7 +1666,7 @@ function curRes(){
     gwangs:[] });
 }
 function renderS3(){
-  var r=curRes(), h='<div class="box"><h2>'+(r.ctName?r.ctName+': 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>';
+  var r=curRes(), title=st.ctName||r.ctName, h='<div class="box"><h2>'+(title?title+': 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>';
   r.lines.forEach(function(x){
     var nm=esc(g.players[x.idx].name);
     if (x.gobakTo!==undefined && x.idx!==x.gobakTo){ h+='<div class="calc">'+nm+': 고박이라 안 냄 = <b>0원</b></div>'; return; }
