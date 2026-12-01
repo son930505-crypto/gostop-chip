@@ -1,0 +1,283 @@
+// 고스톱 판 입력 음성 문장 파서. 정산은 하지 않고, 화면 칸에 넣을 값만 돌려준다.
+(function (root) {
+  var DIGIT = {
+    '영': 0, '공': 0,
+    '일': 1, '하나': 1, '한': 1,
+    '이': 2, '둘': 2, '두': 2,
+    '삼': 3, '셋': 3, '세': 3, '쓰리': 3,
+    '사': 4, '넷': 4, '네': 4,
+    '오': 5, '다섯': 5,
+    '육': 6, '여섯': 6,
+    '칠': 7, '일곱': 7,
+    '팔': 8, '여덟': 8,
+    '구': 9, '아홉': 9
+  };
+  var GO_WORD = {
+    '한고': 1, '일고': 1,
+    '두고': 2, '이고': 2,
+    '세고': 3, '삼고': 3, '쓰리고': 3,
+    '네고': 4, '사고': 4,
+    '오고': 5, '다섯고': 5,
+    '여섯고': 6, '육고': 6,
+    '일곱고': 7, '칠고': 7,
+    '여덟고': 8, '팔고': 8,
+    '아홉고': 9, '구고': 9,
+    '열고': 10, '십고': 10
+  };
+
+  function norm(s) {
+    return String(s || '').replace(/[.,!?~·]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function squash(s) { return norm(s).replace(/\s/g, ''); }
+
+  function editDist(a, b) {
+    var m = a.length, n = b.length, i, j, dp = [];
+    if (!m) return n;
+    if (!n) return m;
+    for (i = 0; i <= m; i++) {
+      dp[i] = [i];
+      for (j = 1; j <= n; j++) dp[i][j] = i ? 0 : j;
+    }
+    for (i = 1; i <= m; i++) {
+      for (j = 1; j <= n; j++) {
+        dp[i][j] = a.charAt(i - 1) === b.charAt(j - 1) ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+      }
+    }
+    return dp[m][n];
+  }
+
+  var NATIVE = ['열아홉','열여덟','열일곱','열여섯','열다섯','열넷','열셋','열둘','열두','열하나','열한','스물','열'];
+  var NATIVE_N = { '열': 10, '열한': 11, '열하나': 11, '열둘': 12, '열두': 12, '열셋': 13, '열넷': 14, '열다섯': 15, '열여섯': 16, '열일곱': 17, '열여덟': 18, '열아홉': 19, '스물': 20 };
+  function koNumber(raw) {
+    var s = squash(raw);
+    if (!s) return null;
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    if (NATIVE_N[s] !== undefined) return NATIVE_N[s];
+    if (DIGIT[s] !== undefined && !/십|백/.test(s)) return DIGIT[s];
+    var n = 0, cur = 0, i = 0, hit = false;
+    while (i < s.length) {
+      if (s.indexOf('백', i) === i && (i === 0 || cur)) {
+        n += (cur || 1) * 100; cur = 0; hit = true; i += 1; continue;
+      }
+      if (s.substr(i, 1) === '십') {
+        n += (cur || 1) * 10; cur = 0; hit = true; i += 1; continue;
+      }
+      var found = null, len = 0, k;
+      for (k = Math.min(2, s.length - i); k >= 1; k--) {
+        var w = s.substr(i, k);
+        if (DIGIT[w] !== undefined) { found = DIGIT[w]; len = k; break; }
+      }
+      if (found === null) return null;
+      cur = found; hit = true; i += len;
+    }
+    if (!hit) return null;
+    return n + cur;
+  }
+
+  function matchPlayer(spoken, names) {
+    var q = squash(spoken);
+    if (!q || !names || !names.length) return { index: -1, ambiguous: false };
+    var exact = [], loose = [], i;
+    for (i = 0; i < names.length; i++) {
+      var n = squash(names[i]);
+      if (!n) continue;
+      if (n === q) exact.push(i);
+      else if (n.length >= 2 && q.length >= 2 && (n.indexOf(q) >= 0 || q.indexOf(n) >= 0 || editDist(n, q) <= 1)) loose.push(i);
+    }
+    var pool = exact.length ? exact : loose;
+    if (pool.length === 1) return { index: pool[0], ambiguous: false };
+    if (pool.length > 1) return { index: -1, ambiguous: true };
+    return { index: -1, ambiguous: false };
+  }
+
+  function findNames(text, names) {
+    var hits = [], i;
+    var ordered = names.map(function (name, idx) { return { name: name, idx: idx }; })
+      .sort(function (a, b) { return squash(b.name).length - squash(a.name).length; });
+    var used = [];
+    ordered.forEach(function (p) {
+      var n = squash(p.name);
+      if (n.length < 1) return;
+      var from = 0, src = squash(text);
+      // search original with spaces removed is lossy for index; scan norm text
+    });
+    var flat = norm(text);
+    var compact = flat.replace(/\s/g, '');
+    // map compact index back is hard; search in compact and also spaced form
+    ordered.forEach(function (p) {
+      var n = squash(p.name);
+      if (!n) return;
+      var at = compact.indexOf(n);
+      if (at < 0) {
+        var m = matchPlayer(n, [p.name]);
+        // fuzzy: slide window
+        for (i = 0; i <= compact.length - n.length; i++) {
+          var slice = compact.substr(i, n.length);
+          var mm = matchPlayer(slice, names);
+          if (mm.index === p.idx) { at = i; break; }
+          if (n.length >= 2 && i + n.length <= compact.length && editDist(slice, n) <= 1 && matchPlayer(slice, names).index === p.idx) {
+            at = i; break;
+          }
+        }
+      }
+      if (at >= 0 && !used.some(function (u) { return at < u.end && at + n.length > u.start; })) {
+        used.push({ start: at, end: at + n.length, idx: p.idx, name: names[p.idx] });
+      }
+    });
+    used.sort(function (a, b) { return a.start - b.start; });
+    return used;
+  }
+
+  function parseVoiceScore(text, names) {
+    names = (names || []).map(function (n) { return String(n); });
+    var heard = norm(text);
+    var compact = squash(heard);
+    var applied = [], missed = [], unknown = [];
+    var out = {
+      heard: heard,
+      winner: null,
+      winnerIndex: -1,
+      score: null,
+      go: null,
+      shake: null,
+      bomb: null,
+      giveup: false,
+      pi: false,
+      gwang: false,
+      meong: false,
+      gobak: false,
+      bakWho: { pi: null, gwang: null, meong: null, gobak: null },
+      applied: applied,
+      missed: missed,
+      ambiguous: []
+    };
+    if (!heard) {
+      missed.push('들은 문장이 없어요');
+      return out;
+    }
+
+    var nameHits = findNames(heard, names);
+
+    function nearName(at) {
+      var best = null, bestD = 8;
+      nameHits.forEach(function (h) {
+        var d = Math.min(Math.abs(h.end - at), Math.abs(h.start - at));
+        if (d < bestD) { bestD = d; best = h; }
+      });
+      return best;
+    }
+
+    var winAt = compact.search(/승리|이겼|이김|이긴/);
+    if (winAt < 0) winAt = compact.search(/(?:^|[^가-힣])승(?:[^가-힣]|$)/);
+    if (winAt >= 0) {
+      var who = nearName(winAt);
+      if (who) {
+        out.winner = who.name;
+        out.winnerIndex = who.idx;
+        applied.push('승자 ' + who.name);
+      } else if (nameHits.length === 1) {
+        out.winner = nameHits[0].name;
+        out.winnerIndex = nameHits[0].idx;
+        applied.push('승자 ' + nameHits[0].name);
+      } else {
+        missed.push('승자 이름을 참가자와 맞추지 못했어요');
+      }
+    } else if (nameHits.length === 1) {
+      out.winner = nameHits[0].name;
+      out.winnerIndex = nameHits[0].idx;
+      applied.push('승자 ' + nameHits[0].name);
+    } else if (nameHits.length > 1) {
+      out.winner = nameHits[0].name;
+      out.winnerIndex = nameHits[0].idx;
+      applied.push('승자 ' + nameHits[0].name);
+    }
+
+    function numberBefore(src, marker) {
+      var at = 0;
+      while ((at = src.indexOf(marker, at)) >= 0) {
+        var best = null;
+        for (var len = Math.min(6, at); len >= 1; len--) {
+          var chunk = src.substr(at - len, len);
+          var n = /^\d+$/.test(chunk) ? parseInt(chunk, 10) : koNumber(chunk);
+          if (n !== null) { best = n; break; }
+        }
+        if (best !== null) return best;
+        at += marker.length;
+      }
+      return null;
+    }
+    var score = numberBefore(compact, '점');
+    if (score !== null && score >= 0) {
+      out.score = score;
+      applied.push('점수 ' + score);
+    }
+
+    var go = null;
+    var gm = compact.match(/(\d+)\s*고/);
+    if (gm) go = parseInt(gm[1], 10);
+    if (go === null) {
+      var words = Object.keys(GO_WORD).sort(function (a, b) { return b.length - a.length; });
+      for (var wi = 0; wi < words.length; wi++) {
+        if (compact.indexOf(words[wi]) >= 0) { go = GO_WORD[words[wi]]; break; }
+      }
+    }
+    if (go === null) {
+      var g2 = compact.match(/고(?:를)?([가-힣]{1,3}|\d+)번/);
+      if (g2) go = /^\d+$/.test(g2[1]) ? parseInt(g2[1], 10) : koNumber(g2[1]);
+    }
+    if (go !== null && go >= 0) {
+      out.go = go;
+      applied.push('고 ' + go);
+    }
+
+    function countOf(label, reNum, reBare) {
+      var m = compact.match(reNum);
+      if (m) return /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : koNumber(m[1]);
+      if (reBare.test(compact)) return 1;
+      return null;
+    }
+    var shake = countOf('흔들기', /흔들기?(?:를)?([가-힣]{1,3}|\d+)번/, /흔들기?/);
+    if (shake !== null) { out.shake = shake; applied.push('흔들기 ' + shake); }
+    var bomb = countOf('폭탄', /폭탄(?:을)?([가-힣]{1,3}|\d+)번/, /폭탄/);
+    if (bomb !== null) { out.bomb = bomb; applied.push('폭탄 ' + bomb); }
+
+    if (/총통포기|총통을포기/.test(compact)) {
+      out.giveup = true;
+      applied.push('총통 포기');
+    }
+
+    function flag(key, word, label) {
+      var at = compact.indexOf(word);
+      if (at < 0) return;
+      out[key] = true;
+      var who = nearName(at);
+      if (who && who.idx !== out.winnerIndex) out.bakWho[key] = who.idx;
+      applied.push(label);
+    }
+    flag('pi', '피박', '피박');
+    flag('gwang', '광박', '광박');
+    flag('meong', '멍박', '멍박');
+    flag('gobak', '고박', '고박');
+
+    var known = compact;
+    nameHits.forEach(function (h) { known = known.split(squash(h.name)).join(' '); });
+    known = known.replace(/승리|이겼어|이겼|이김|이긴|점수|흔들기|흔들|폭탄|피박|광박|멍박|고박|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번|를|을|은|는|이|가/g, ' ');
+    known = known.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (known && /[가-힣]{2,}/.test(known)) {
+      known.split(' ').forEach(function (w) {
+        if (w && /[가-힣]{2,}/.test(w) && koNumber(w) === null && !GO_WORD[w + '고'] && DIGIT[w] === undefined) unknown.push(w);
+      });
+    }
+    if (unknown.length) missed.push('못 알아들은 말: ' + unknown.join(', '));
+    if (out.score === null && out.go === null && !out.pi && !out.gwang && !out.meong && !out.gobak && out.shake === null && out.bomb === null && !out.giveup && out.winnerIndex < 0) {
+      missed.push('점수·고·박을 찾지 못했어요');
+    }
+    out.missed = missed;
+    return out;
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, matchPlayer: matchPlayer, koNumber: koNumber };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.GostopVoice = api;
+})(typeof window !== 'undefined' ? window : this);

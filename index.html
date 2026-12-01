@@ -56,6 +56,7 @@ main{padding:12px;max-width:720px;margin:0 auto}
 .tag{display:inline-block;background:#c00;color:#fff;border-radius:8px;padding:2px 8px;font-size:16px}
 button{font-size:22px;font-weight:700;border:0;border-radius:14px;padding:16px;width:100%;margin-top:10px;cursor:pointer}
 .b1{background:#e63946;color:#fff}.b2{background:#2a9d8f;color:#fff}.b3{background:#eee;color:#222}.b4{background:#457b9d;color:#fff}
+#micbtn{width:100%;margin-top:8px}
 .small{font-size:17px;padding:10px;margin-top:6px}
 .finerow{display:flex;gap:3px;margin-top:6px;align-items:center;justify-content:center}.finerow .flab{font-size:15px;font-weight:700;color:#7a2e2e;white-space:nowrap}.finerow button{margin:0;padding:6px 0;font-size:19px;width:30px;flex:none;background:#7a2e2e;color:#fff;border-radius:10px}.finerow .fn{min-width:22px;font-size:20px;font-weight:700;text-align:center}
 .gpcard{display:flex;align-items:center;justify-content:center;gap:4px;font-size:15px;font-weight:700;margin-top:6px;color:#333}.gpcard input{width:20px;height:20px}
@@ -1346,7 +1347,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-
+<script src="gostop-voice.js"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -1916,7 +1917,7 @@ function renderS1(){
       '<p style="font-size:16px;color:#555">개당 '+W(L.gwangPriceOf(g))+' · 낼 사람: 광팔이와 선을 뺀 나머지 (2·3번째 주자, 죽은 사람 제외). 광을 못 팔면 「광팔이 죽음」을 누르세요.</p>'+
       (c?'<p class="calc">이미 반영됨: '+esc(g.players[i].name)+' +'+W(tot)+'</p>':'')+'</div>';
   });
-  h+='<div class="box"><h2>1단계: 누가 이겼나요?</h2>';
+  h+='<div class="box"><h2>1단계: 누가 이겼나요?</h2>'+micHtml()+voiceNoteHtml();
   rp.play.forEach(function(i){ h+='<button class="pick '+(st.w===i?'on':'')+'" onclick="st.w='+i+';render()">'+esc(g.players[i].name)+'</button>'; });
   Object.keys(st.rest).map(Number).filter(function(i){ return rp.play.indexOf(i)<0 && !st.dead[i] && actList().indexOf(i)>=0; }).forEach(function(i){ h+='<button class="pick '+(st.w===i?'on':'')+'" onclick="st.w='+i+';render()">'+esc(g.players[i].name)+'</button>'; });
   h+='<button class="b1" onclick="toS2()">다음</button><button class="b4" onclick="toCT()">총통 승 ('+(g.ctScore||10)+'점, 바로 계산)</button><button class="b4" onclick="toCT(true)">3연뻑 승 ('+L.ppeokPoints(g,3)+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'n3\')">최종3뻑 승 ('+L.ppeokNPts(g,3)+'점, 바로 계산)</button><button class="b3" onclick="view=\'main\';render()">취소</button></div>';
@@ -1947,6 +1948,7 @@ function toS2(){
   st.ct=false; st.ppw=false; st.pnw=false;
   st.score=st.score||3; st.go=st.go||0; st.shake=st.shake||0; st.bomb=st.bomb||0; st.giveup=!!st.giveup; st.lo={};
   losers.forEach(function(i){ st.lo[i]={pi:false,gwang:false,meong:false,gobak:false}; });
+  if (st.voiceDraft){ var draft=st.voiceDraft; delete st.voiceDraft; applyVoiceOnS2(draft); }
   view='s2'; render();
 }
 // 숫자칸 + -/+ 버튼: 버튼으로 1씩 올리고 내림(최소·최대 지킴), 직접 입력도 그대로 됨(칸을 벗어나면 범위 안으로 맞춤)
@@ -1984,8 +1986,69 @@ function ppeokBox(){
   done.forEach(function(i){ var r=L.pkFind(g, rc[i]); h+='<div class="calc pkdone">예전 방식(카드)으로 이미 정산: '+esc(L.pkText(g, r))+' · 죽은 사람은 "뻑 내역"에서 고쳐요</div>'; });
   return h+'</div>';
 }
+function micHtml(){
+  var ok=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  return '<button type="button" class="b4" id="micbtn" onclick="voiceStart()">🎤 말로 입력</button>'+(ok?'':'<p class="note" id="micnosupport">이 브라우저는 음성인식 미지원</p>');
+}
+function voiceNoteHtml(){
+  if(!st||(!st.voiceHeard&&!(st.voiceMiss&&st.voiceMiss.length))) return '';
+  return '<div id="voicebox"><p id="voiceheard"><b>들은 말</b> '+esc(st.voiceHeard||'')+'</p>'+
+    ((st.voiceApplied&&st.voiceApplied.length)?'<p id="voiceapplied">반영: '+esc(st.voiceApplied.join(', '))+'</p>':'')+
+    ((st.voiceMiss&&st.voiceMiss.length)?'<p class="warn" id="voicemiss">'+esc(st.voiceMiss.join(' · '))+'</p>':'')+
+    '<p class="note" id="voicenext">칸만 채웠어요. 정산은 계산하기를 눌러야 해요.</p></div>';
+}
+function voiceStart(){
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR||!window.GostopVoice){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); return; }
+  var rec=new SR();
+  rec.lang='ko-KR';
+  rec.interimResults=false;
+  rec.continuous=false;
+  rec.onresult=function(ev){ var text=''; try{ text=ev.results[0][0].transcript; }catch(e){} voiceApplyText(text); };
+  rec.onerror=function(){ st.voiceMiss=['음성을 알아듣지 못했어요']; render(); };
+  try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); }
+}
+function voiceApplyText(text){
+  if(!window.GostopVoice||!g) return;
+  var parsed=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
+  st.voiceHeard=parsed.heard;
+  st.voiceApplied=parsed.applied.slice();
+  st.voiceMiss=parsed.missed.slice();
+  if(view==='s2'){ applyVoiceOnS2(parsed); render(); return; }
+  if(parsed.winnerIndex>=0) st.w=parsed.winnerIndex;
+  st.voiceDraft=parsed;
+  render();
+}
+function applyVoiceOnS2(parsed){
+  var play=[st.w].concat(Object.keys(st.lo||{}).map(Number));
+  if(parsed.winnerIndex>=0&&play.indexOf(parsed.winnerIndex)>=0&&parsed.winnerIndex!==st.w){
+    var old=st.lo||{};
+    st.w=parsed.winnerIndex;
+    st.lo={};
+    play.forEach(function(i){ if(i!==st.w) st.lo[i]=old[i]||{pi:false,gwang:false,meong:false,gobak:false}; });
+  }
+  if(parsed.score!==null) st.score=numClamp('score',parsed.score);
+  if(parsed.go!==null) st.go=numClamp('go',parsed.go);
+  if(parsed.shake!==null) st.shake=numClamp('shake',parsed.shake);
+  if(parsed.bomb!==null) st.bomb=numClamp('bomb',parsed.bomb);
+  if(parsed.giveup) st.giveup=true;
+  var losers=Object.keys(st.lo||{}).map(Number);
+  function mark(flag,field,label){
+    if(!parsed[flag]) return;
+    var who=parsed.bakWho&&parsed.bakWho[flag];
+    if(who!==null&&who!==undefined&&st.lo[who]){ st.lo[who][field]=true; return; }
+    if(field==='meong'){ losers.forEach(function(i){ st.lo[i].meong=true; }); return; }
+    if(losers.length===1){ st.lo[losers[0]][field]=true; return; }
+    st.voiceApplied=(st.voiceApplied||[]).filter(function(x){ return x!==label; });
+    st.voiceMiss=(st.voiceMiss||[]).concat([label+'은 누구인지 몰라 비워 뒀어요']);
+  }
+  mark('pi','pi','피박');
+  mark('gwang','gwang','광박');
+  mark('meong','meong','멍박');
+  mark('gobak','gobak','고박');
+}
 function renderS2(){
-  var h='<div class="box"><h2>2단계: 점수와 옵션</h2><p>'+esc(g.players[st.w].name)+' 님 승</p>'+
+  var h='<div class="box"><h2>2단계: 점수와 옵션</h2>'+micHtml()+voiceNoteHtml()+'<p>'+esc(g.players[st.w].name)+' 님 승</p>'+
     numBox('sc','score','점수 (고 보너스 빼고)')+
     numBox('sgo','go','고 몇 번?')+numBox('ssh','shake','흔들기 몇 번?')+numBox('sbo','bomb','폭탄 몇 번?')+
     '<label class="ck"><input type="checkbox" '+(st.giveup?'checked':'')+' onchange="st.giveup=this.checked">총통 포기하고 진행 (x'+L.giveupInfo(g)[0]+', '+L.giveupInfo(g)[1].replace('총통 포기: ','')+')</label></div>'+ppeokBox();
