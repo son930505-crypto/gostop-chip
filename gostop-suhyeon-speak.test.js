@@ -23,12 +23,7 @@ assert(r.lines.every(function (x) { return x.score === 10 && x.pay === 20000; })
 var fromRound = expectSay(r.lines.map(function (x) {
   return { name: g.players[x.idx].name, score: x.score, mult: x.mult, pay: x.pay, raw: x.raw, parts: x.parts };
 }), r.total);
-assert(fromRound.indexOf('수현 총10점으로') === 0, fromRound);
-assert(fromRound.indexOf('점당') < 0, fromRound);
-assert(fromRound.indexOf('준석 20,000원') >= 0, fromRound);
-assert(fromRound.indexOf('세훈 20,000원') >= 0, fromRound);
-assert(fromRound.indexOf('미경 20,000원') >= 0, fromRound);
-assert(fromRound.indexOf('합 +60,000원입니다') >= 0, fromRound);
+assert(fromRound === '수현 총10점으로. 총 +60,000원입니다.', fromRound);
 assert(fromRound.indexOf('잃었어요') < 0, '승리는 잃었어요가 아님');
 
 function mime(p) { return p.endsWith('.js') ? 'text/javascript' : 'text/html'; }
@@ -124,10 +119,9 @@ server.listen(8771, '127.0.0.1', function () {
           var out = ev.result.value;
           function ok(label, text) {
             assert(text && text.indexOf('수현 총10점으로') >= 0, label + ' 점수 ' + text);
-            assert(text.indexOf('준석 20,000원') >= 0, label + ' 준석 ' + text);
-            assert(text.indexOf('세훈 20,000원') >= 0, label + ' 세훈 ' + text);
-            assert(text.indexOf('미경 20,000원') >= 0, label + ' 미경 ' + text);
-            assert(text.indexOf('합 +60,000원입니다') >= 0, label + ' 합계 ' + text);
+            assert(text.indexOf('20,000원') < 0, label + ' 사람별 금액 ' + text);
+            assert(text.indexOf('점당') < 0, label + ' 점당 ' + text);
+            assert(text.indexOf('총 +60,000원입니다') >= 0, label + ' 합계 ' + text);
             assert(text.indexOf('반영했어요') < 0, label + ' 요약으로 덮임 ' + text);
           }
           ok('수동', out.manual);
@@ -135,7 +129,7 @@ server.listen(8771, '127.0.0.1', function () {
           ok('음성', (out.voiceSaid || []).join(' '));
           ok('수동조각', (out.manualChunks || []).join(' '));
           ok('음성조각', (out.voiceChunks || []).join(' '));
-          assert((out.manualChunks || []).length >= 5, '문장이 한 줄로만 나감 ' + (out.manualChunks || []).join('|'));
+          assert((out.manualChunks || []).length >= 2, '문장이 한 줄로만 나감 ' + (out.manualChunks || []).join('|'));
           assert(out.manual === (out.voiceSaid || [])[0], '수동과 음성 반영 문장이 다름');
           console.log('ok suhyeon-speak');
           console.log(out.manual);

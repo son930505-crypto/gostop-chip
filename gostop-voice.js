@@ -992,45 +992,48 @@
     if (!v) return '0원';
     return (v > 0 ? '+' : '-') + moneyComma(v);
   }
-  function loserBit(line) {
-    if (line.gobakSkip) return line.name + ' 고박';
+  function euro(word) {
+    var c = String(word || '').charCodeAt(String(word || '').length - 1);
+    var bat = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0;
+    return String(word || '') + (bat ? '으로' : '로');
+  }
+  function bakWord(line) {
     var tags = lineTags(line.parts);
     if (line.gobak) tags.push('고박');
-    var how = tags.length ? ' ' + tags.join('') + '으로' : '';
-    if (line.maxim) how += ' 맥심으로';
-    else if (line.capped && line.pay < line.raw) how += ' 잔액만큼';
-    return line.name + how + ' ' + moneyComma(line.pay);
+    return tags.join('');
   }
   function sideBit(s) {
     var label = s.label || { gwang: '광팔이', cheot: '첫뻑', yeon2: '2연뻑', yeon3: '3연뻑', pk: '뻑', fine: '벌금', fool: '멍청이' }[s.kind] || s.kind;
     var who = s.name ? s.name + ' ' : '';
-    var count = s.kind === 'gwang' && s.count ? ' ' + s.count + '개로' : '으로';
-    return who + label + count + ' ' + moneyComma(s.amount);
+    if (s.kind === 'gwang') return who + '광팔이' + (s.count ? ' ' + s.count + '개' : '');
+    return who + label;
   }
-  // 점수 반영 직후 수현만. 금액·점수는 calcRound와 그 판 기록 값.
+  // 점수 반영 직후 수현만. 끝 금액은 그 판 실제 잔액 변화.
   function suhyeonSay(opt) {
     opt = opt || {};
     if (!opt.played) return '';
-    var lines = opt.lines || [];
+    var lines = (opt.lines || []).filter(function (line) { return !line.gobakSkip; });
     var settle = lines.length && lines[0].score != null && lines[0].score !== '' ? lines[0].score : opt.score;
-    var scorePay = lines.reduce(function (s, line) { return s + (line.gobakSkip ? 0 : (+line.pay || 0)); }, 0);
     var sides = opt.sides || [];
-    var endAmt = opt.net != null ? opt.net : (opt.total != null ? opt.total : scorePay);
-    var parts = [];
+    var endAmt = opt.net != null ? opt.net : (opt.total != null ? opt.total : 0);
+    var chunks = [];
     if (opt.won) {
-      parts.push('수현 총' + settle + '점으로');
-      lines.forEach(function (line) { if (!line.gobakSkip) parts.push(loserBit(line)); });
-      parts.push('총 ' + moneyComma(opt.total != null ? opt.total : scorePay) + '을 ' + (sides.length ? '땄고' : '땄습니다'));
+      var baks = lines.filter(function (line) { return bakWord(line); });
+      var head = '수현 총' + settle + '점으로';
+      if (baks.length) {
+        var named = baks.map(function (line) { return line.name + ' ' + bakWord(line); });
+        named[named.length - 1] = euro(named[named.length - 1]);
+        head += ' ' + named.join(', ');
+      }
+      chunks.push(head);
     } else {
-      var why = lineTags((lines[0] && lines[0].parts) || []);
-      if (lines[0] && lines[0].gobak) why.push('고박');
-      if (lines[0] && lines[0].maxim) why.push('맥심');
-      var how = why.length ? why.join('') + '으로 ' : '';
-      parts.push('수현 ' + String(opt.winnerName || '').trim() + ' 총' + settle + '점에 ' + how + moneyComma(lines[0] ? lines[0].pay : scorePay) + '을 잃고');
+      var mine = lines[0] || {};
+      var word = bakWord(mine);
+      chunks.push('수현 ' + String(opt.winnerName || '').trim() + ' ' + settle + '점에' + (word ? ' ' + euro(word) : ''));
     }
-    sides.forEach(function (s) { parts.push(sideBit(s)); });
-    parts.push('합 ' + moneySigned(endAmt) + '입니다');
-    return parts.join('. ') + '.';
+    sides.forEach(function (s) { chunks.push(sideBit(s)); });
+    chunks.push('총 ' + moneySigned(endAmt) + '입니다');
+    return chunks.join('. ') + '.';
   }
   function suhyeonSides(pack) {
     pack = pack || {};
