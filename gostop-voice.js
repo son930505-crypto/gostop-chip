@@ -498,6 +498,18 @@
     return { heard: heard, wake: true, command: command, wakeOnly: !command, wakeWord: bestWord };
   }
 
+  // 호출어 대기가 켜져 있을 때의 반응. 확인창이 아니면 심판·점수반영이 있어야 한다.
+  function wakeGate(text, opts) {
+    opts = opts || {};
+    if (opts.confirming) return { act: 'confirm' };
+    var hit = takeWake(text);
+    if (!hit.wake && !opts.hot) return { act: 'silent' };
+    if (hit.wake && hit.wakeOnly) return { act: 'arm', heard: hit.heard };
+    var said = hit.wake ? (hit.command || '') : String(text || '').trim();
+    if (!said) return { act: 'arm', heard: hit.heard || '' };
+    return { act: 'speak', text: said };
+  }
+
   // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
   function judgeVoiceConfirm(text) {
     var compact = squash(norm(text));
@@ -598,7 +610,7 @@
     return { kind: kind, heard: heard };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton };
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

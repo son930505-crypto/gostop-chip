@@ -158,6 +158,14 @@ var simCmd = V.takeWake('심판아 준석이 죽음');
 assert(simCmd.wake && simCmd.command.indexOf('준석') >= 0, '심판 뒤 문장 ' + simCmd.command);
 assert(V.parseVoiceCommand(simCmd.command, jun).kind === 'dead' && V.parseVoiceCommand(simCmd.command, jun).whoIndex === 0, '심판 뒤 죽음');
 assert(V.takeWake('점수반영 1번 승리').wake && V.takeWake('점수반영 1번 승리').command.indexOf('1번') >= 0, '점수반영 유지');
+assert(V.wakeGate('준석 죽음').act === 'silent', '호출어 없으면 침묵');
+assert(V.wakeGate('계산하기 눌러').act === 'silent', '버튼도 호출어 없으면 침묵');
+var g1 = V.wakeGate('심판 준석 죽음');
+assert(g1.act === 'speak' && g1.text.indexOf('준석') >= 0 && g1.text.indexOf('죽음') >= 0, '같은 문장 ' + JSON.stringify(g1));
+assert(V.wakeGate('점수반영 1번 벌금 두번').act === 'speak', '점수반영도 같은 길');
+assert(V.wakeGate('심판').act === 'arm' && V.wakeGate('심판아').act === 'arm', '호출어만');
+assert(V.wakeGate('준석 죽음', { hot: true }).act === 'speak', '호출어 다음 말');
+assert(V.wakeGate('응', { confirming: true }).act === 'confirm', '확인창 대답은 호출어 없이');
 var aiItem = V.aiJsonToVoice({ command: 'fine', commandWho: '2번', commandCount: 3, winner: '', score: -1, go: -1 }, names4);
 assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount === 3, 'AI 벌금 ' + JSON.stringify(aiItem));
 

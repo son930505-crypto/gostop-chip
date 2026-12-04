@@ -2055,7 +2055,8 @@ function voiceStart(){
   rec.onend=function(){ wakeBack(); };
   try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack(); }
 }
-var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null;
+var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null;
+var WAKE_FOLLOW_MS=8000;
 function wakeOn(){ try{ return localStorage.getItem(WAKE_KEY)==='1'; }catch(e){ return false; } }
 function wakeHtml(){
   var on=wakeOn();
@@ -2075,7 +2076,21 @@ function wakePause(){
   var rec=wakeRec; wakeRec=null;
   if(rec){ try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
 }
-function wakeStop(){ wakeHot=false; wakePause(); }
+function wakeClearFollow(){ wakeHot=false; clearTimeout(wakeHotTimer); wakeHotTimer=null; }
+function wakeArmFollow(){
+  wakeHot=true;
+  clearTimeout(wakeHotTimer);
+  wakeHotTimer=setTimeout(function(){
+    wakeHotTimer=null;
+    if(!wakeHot) return;
+    wakeHot=false;
+    if(st && st.voiceMiss && st.voiceMiss.length===1 && st.voiceMiss[0]==='들어요. 이어서 말해 주세요'){
+      st.voiceMiss=[]; st.voiceHeard='';
+      if(view) render();
+    }
+  }, WAKE_FOLLOW_MS);
+}
+function wakeStop(){ wakeClearFollow(); wakePause(); }
 function wakeBeep(){
   try{
     var Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx) return;
@@ -2128,27 +2143,17 @@ function voiceMissHeard(text){
 }
 function wakeHeard(text){
   if(!window.GostopVoice||!g||!text) return;
-  if(st&&st.voiceConfirm){ voiceConfirmHeard(text); return; }
-  var hit=window.GostopVoice.takeWake(text);
-  var names=(g.players||[]).map(function(p){ return p.name; });
-  var said=hit.wake?(hit.command||''):text;
-  if(!wakeHot && !hit.wake){
-    var bare=window.GostopVoice.parseVoiceCommand(text, names);
-    if(bare&&bare.kind){ voiceFromSpeech(text, true); return; }
-    var btn0=window.GostopVoice.parseVoiceButton(text);
-    if(btn0&&btn0.kind){ voiceFromSpeech(text, true); return; }
-    voiceMissHeard(text);
-    return;
-  }
-  if(!wakeHot && hit.wakeOnly){
-    wakeHot=true; wakeBeep();
-    st.voiceHeard=hit.heard||text; st.voiceApplied=[]; st.voiceMiss=['들어요. 이어서 말해 주세요'];
+  var gate=window.GostopVoice.wakeGate(text, {confirming:!!(st&&st.voiceConfirm), hot:!!wakeHot});
+  if(gate.act==='confirm'){ voiceConfirmHeard(text); return; }
+  if(gate.act==='silent') return;
+  if(gate.act==='arm'){
+    wakeArmFollow(); wakeBeep();
+    st.voiceHeard=gate.heard||text; st.voiceApplied=[]; st.voiceMiss=['들어요. 이어서 말해 주세요'];
     render();
     return;
   }
-  wakeHot=false;
-  if(!said){ wakeHot=true; return; }
-  voiceFromSpeech(said, true);
+  wakeClearFollow();
+  voiceFromSpeech(gate.text, true);
 }
 var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
