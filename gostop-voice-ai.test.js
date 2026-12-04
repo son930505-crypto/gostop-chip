@@ -35,4 +35,11 @@ assert(num.winner === '철수' && num.winnerIndex === 0 && num.score === 5 && nu
 var il = V.aiJsonToVoice({ winner: '일번', score: 4, go: -1, pi: false }, ['철수', '영희', '민수']);
 assert(il.winnerIndex === 0 && il.score === 4, '일번 JSON');
 
+var ui = V.aiJsonToVoice({ uiLabel: '점수', uiValue: 5, command: '', winner: '', score: -1, go: -1 }, names);
+assert(ui.uiLabel === '점수' && ui.uiValue === 5 && !ui.itemKind, '화면 칸 JSON');
+var mockYes = V.confirmDecision('그렇게 해 주세요', { ok: true, json: { intent: 'YES' } });
+var mockNo = V.confirmDecision('그건 빼자', { ok: true, json: { intent: 'NO' } });
+var mockAsk = V.confirmDecision('음', { ok: true, json: { intent: 'UNCLEAR' } });
+assert(mockYes === 'yes' && mockNo === 'no' && mockAsk === 'unclear', '모의 Gemini 확인');
+
 console.log('ok gostop-voice-ai');

@@ -201,4 +201,42 @@ assert(V.wakeGate('응', { confirming: true }).act === 'confirm', '확인창 대
 var aiItem = V.aiJsonToVoice({ command: 'fine', commandWho: '2번', commandCount: 3, winner: '', score: -1, go: -1 }, names4);
 assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount === 3, 'AI 벌금 ' + JSON.stringify(aiItem));
 
+assert(V.judgeConfirmIntent({ intent: 'YES' }) === 'yes' && V.judgeConfirmIntent({ intent: 'no' }) === 'no' && V.judgeConfirmIntent({ intent: 'Unclear' }) === 'unclear', 'intent 대소문자');
+assert(V.judgeConfirmIntent({ intent: 'MAYBE' }) === null && V.judgeConfirmIntent({}) === null, 'intent 없음');
+assert(V.confirmDecision('그렇게 하자', { ok: true, json: { intent: 'YES' } }) === 'yes', '뜻으로 긍정');
+assert(V.confirmDecision('응', { ok: true, json: { intent: 'UNCLEAR' } }) === 'unclear', '모르면 다시 물음');
+assert(V.confirmDecision('좋아', { ok: true, json: { intent: 'NO' } }) === 'no', '뜻이 우선');
+assert(V.confirmDecision('어 응 그래 반영해', { ok: false }) === 'yes', '실패하면 긍정 단어');
+assert(V.confirmDecision('아니 하지마 취소해 잠깐대기', { ok: false }) === 'no', '실패하면 부정 단어');
+assert(V.confirmDecision('응 취소', { ok: false }) === 'no' && V.confirmDecision('어 아니', null) === 'no', '단어는 부정 우선');
+assert(V.confirmDecision('글쎄', { ok: false }) === null, '단어도 없으면 보류');
+var q = '준석 벌금 1회 반영할까요?';
+var cq = V.confirmIntentPrompt(q, '그래 그렇게 해');
+assert(cq.indexOf(q) >= 0 && cq.indexOf('그래 그렇게 해') >= 0 && cq.indexOf('UNCLEAR') >= 0, '확인 질문 전달');
+assert(cq.indexOf('AIza') < 0, '확인 프롬프트에 키 없음');
+
+var jun2 = ['준석', '영희'];
+assert(V.parseVoiceCommand('준석이 이번 판은 쉬게 해줘', jun2) === null, '자유 문장은 규칙이 못 읽음');
+var aiDead = V.commandDecision('준석이 이번 판은 쉬게 해줘', jun2, [], { ok: true, json: { command: 'dead', commandWho: '준석', commandCount: 1, winner: '', score: -1, go: -1 } });
+assert(aiDead.source === 'ai' && aiDead.action.type === 'item' && aiDead.action.kind === 'dead' && aiDead.action.whoIndex === 0, 'Gemini 죽음 ' + JSON.stringify(aiDead));
+var aiGw = V.commandDecision('광 좀 세 장 팔아 준석이', jun2, [], { ok: true, json: { command: 'gwang', commandWho: '준석', commandCount: 3, score: -1, go: -1 } });
+assert(aiGw.source === 'ai' && aiGw.action.kind === 'gwang' && aiGw.action.count === 3, 'Gemini 광 ' + JSON.stringify(aiGw));
+var aiPk = V.commandDecision('첫 뻑 먹어', jun2, [], { ok: true, json: { command: 'cheot', commandWho: '영희', score: -1, go: -1 } });
+assert(aiPk.source === 'ai' && aiPk.action.kind === 'cheot' && aiPk.action.whoIndex === 1, 'Gemini 뻑');
+var aiFool = V.commandDecision('멍청이 물려', jun2, [], { ok: true, json: { command: 'fool', commandWho: '준석', commandCount: 2, score: -1, go: -1 } });
+assert(aiFool.source === 'ai' && aiFool.action.kind === 'fool' && aiFool.action.count === 2, 'Gemini 멍청이');
+var prefer = V.commandDecision('준석 죽음', jun2, [], { ok: true, json: { command: 'fine', commandWho: '준석', commandCount: 2, score: -1, go: -1 } });
+assert(prefer.source === 'ai' && prefer.action.kind === 'fine' && prefer.action.count === 2, 'Gemini가 규칙보다 우선');
+var fell = V.commandDecision('준석 죽음', jun2, [], { ok: false });
+assert(fell.source === 'rule' && fell.action.kind === 'dead' && fell.action.whoIndex === 0, '실패하면 규칙');
+var emptyAi = V.commandDecision('준석 죽음', jun2, [], { ok: true, json: { command: '', winner: '', score: -1, go: -1 } });
+assert(emptyAi.source === 'rule' && emptyAi.action.kind === 'dead', '빈 응답은 규칙');
+var aiUi = V.commandDecision('점수 올려', jun2, [{ label: '점수', kind: 'field' }], { ok: true, json: { uiLabel: '점수', uiValue: 5, command: '', winner: '', score: -1, go: -1 } });
+assert(aiUi.source === 'ai' && aiUi.action.type === 'ui' && aiUi.action.value === 5 && aiUi.action.label === '점수', '화면 칸 ' + JSON.stringify(aiUi));
+var aiHand = V.commandDecision('철수가 이겼어', ['철수', '영희'], [], { ok: true, json: { winner: '철수', score: 5, go: 2, command: '' } });
+assert(aiHand.source === 'ai' && aiHand.action.type === 'hand' && aiHand.action.parsed.winnerIndex === 0 && aiHand.action.parsed.score === 5 && aiHand.action.parsed.go === 2, '판 문장');
+var prompt = V.commandPrompt('준석이 쉬게 해줘', jun2, ['점수', '계산하기']);
+assert(prompt.indexOf('준석이 쉬게 해줘') >= 0 && prompt.indexOf('점수') >= 0 && prompt.indexOf('계산하기') >= 0 && prompt.indexOf('uiLabel') >= 0, '화면에 보이는 글자를 프롬프트에');
+assert(prompt.indexOf('AIza') < 0, '명령 프롬프트에 키 없음');
+
 console.log('ok gostop-voice');
