@@ -29,12 +29,12 @@ assert(pk.ok && pk.pay===2000 && poor.players[1].bal===300 && poor.players[0].ba
 assert(!poor.owe, '뻑은 빚 장부 없음');
 assert(sum(poor)===102300, '합계');
 
-// 3) 한 판 상한은 첫 충전. 고박은 이긴 점수의 2배 한 번. 뻑은 상한 밖
+// 3) 고박은 이긴 점수의 2배 한 번. 첫 충전으로 자르지 않음. 뻑은 점수와 따로
 var cap = L.newGame(['준석','수현','세훈'], 100000, 2000);
 [0,1,2].forEach(function(i){ L.charge(cap, i, i+1, 10000); cap.players[i].bal = 100000; });
 var sc = L.calcRound(cap, 0, {score:7, go:0, losers:[{idx:1, gobak:true},{idx:2}]});
-assert(sc.lines[0].share===14000 && sc.lines[0].raw===10000 && sc.lines[0].maxim, '고박 28000이 시드 10000 '+sc.lines[0].raw);
-assert(sc.lines[1].raw===10000, '다른 사람은 자기 몫만 '+sc.lines[1].raw);
+assert(sc.lines[0].share===14000 && sc.lines[0].raw===28000 && !sc.lines[0].maxim && sc.lines[0].pay===28000, '고박 28000 그대로 '+sc.lines[0].raw);
+assert(sc.lines[1].raw===14000 && sc.lines[1].pay===14000, '다른 사람은 자기 몫만 '+sc.lines[1].raw);
 var gx = two();
 var gxr = L.calcRound(gx, 0, {score:7, go:0, losers:[{idx:1, gobak:true}]});
 assert(gxr.lines[0].share===14000 && gxr.lines[0].raw===28000 && gxr.lines[0].pay===28000, '2배 한 번 '+gxr.lines[0].raw);
@@ -112,23 +112,22 @@ var ss = L.settle(sp);
 assert(ss.rows[2].net===-100000 && ss.rows[0].cut+ss.rows[1].cut===1000, '부족분 '+ss.rows[0].cut+'+'+ss.rows[1].cut);
 assert(ss.rows[0].cut%500===0 && ss.rows[1].cut%500===0, '500 단위');
 
-// 11) 5고 x8, 점당 2,000, 계산 496,000. 시드는 첫 충전 100,000. 잔액 104,000이어도 100,000만.
-// 추가 충전은 상한을 올리지 않음. 잔액이 시드보다 적으면 잔액만.
+// 11) 5고 x8, 점당 2,000, 계산 496,000. 첫 충전이 10만이어도 점수 돈은 자르지 않음. 잔액만.
 var seed = L.newGame(['준석','세훈'], 100000, 2000);
 L.charge(seed, 0, 1, 100000);
 L.charge(seed, 1, 2, 100000);
 L.charge(seed, 1, 3, 50000);
-assert(L.chargeCap(seed, 1)===100000, '추가 충전 후에도 시드 '+L.chargeCap(seed, 1));
+assert(L.chargeCap(seed, 1)===100000, '첫 충전은 10만 '+L.chargeCap(seed, 1));
 seed.players[0].bal = 96000;
 seed.players[1].bal = 104000;
 var sd = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1}]});
-assert(sd.lines[0].formula.indexOf('496,000')>=0 && sd.lines[0].maxim && sd.lines[0].raw===100000, '맥심 '+sd.lines[0].formula);
-assert(sd.lines[0].pay===100000 && !sd.lines[0].capped && sd.total===100000, '104,000이 아니라 시드 '+sd.lines[0].pay);
+assert(sd.lines[0].formula.indexOf('496,000')>=0 && sd.lines[0].raw===496000 && sd.lines[0].allIn && sd.lines[0].pay===100000, '올인이면 첫 충전 10만 '+sd.lines[0].pay);
+assert(sd.total===100000, '받는 돈 '+sd.total);
 seed.players[1].bal = 80000;
 var low = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1}]});
-assert(low.lines[0].maxim && low.lines[0].raw===100000 && low.lines[0].pay===80000 && low.lines[0].capped, '잔액이 시드보다 적음 '+low.lines[0].pay);
+assert(low.lines[0].raw===496000 && low.lines[0].pay===80000 && low.lines[0].capped && low.lines[0].allIn, '잔액이 더 적으면 잔액 '+low.lines[0].pay);
 var gbSeed = L.calcRound(seed, 0, {score:26, go:5, losers:[{idx:1, gobak:true}]});
-assert(gbSeed.lines[0].maxim && gbSeed.lines[0].pay===80000, '고박도 시드 후 잔액 '+gbSeed.lines[0].pay);
+assert(gbSeed.lines[0].raw===992000 && gbSeed.lines[0].pay===80000 && gbSeed.lines[0].allIn, '고박 올인도 잔액 '+gbSeed.lines[0].pay);
 
 // 12) 미션 이벤트는 새로 정산하지 않음. 예전 잔액과 기록 글은 그대로
 var evg = two();
@@ -204,7 +203,7 @@ var ctSeed = L.newGame(['준석','수현'], 100000, 2000);
 L.charge(ctSeed, 0, 1, 100000); L.charge(ctSeed, 1, 2, 10000);
 ctSeed.players[0].bal = 200000; ctSeed.players[1].bal = 200000; ctSeed.nextMult = 8;
 var ctCap = L.calcRound(ctSeed, 0, {chongtong:true, losers:[{idx:1}]});
-assert(ctCap.lines[0].maxim && ctCap.lines[0].raw===10000 && ctCap.lines[0].pay===10000, '총통 x8도 시드 '+ctCap.lines[0].pay);
+assert(!ctCap.lines[0].maxim && ctCap.lines[0].raw===160000 && ctCap.lines[0].pay===160000, '총통 x8은 16만 '+ctCap.lines[0].pay);
 once.tierOn=true; once.t0=1; once.ppp=1000;
 assert(L.syncPpp(once, 1+40*60000)===false && once.ppp===1000, '판 중 점당 고정');
 var fresh = two(); fresh.tierOn=true; fresh.t0=1; fresh.ppp=1000; fresh.mbs=[];
@@ -253,29 +252,36 @@ kept = JSON.parse(JSON.stringify(kept));
 var ktr = L.tiersOf(kept);
 assert(kept.ppp===2500 && ktr[0].min===10 && ktr[0].ppp===2500 && ktr[1].ppp===3000 && ktr[2].ppp===4000, '저장값은 유지');
 
-// 한 판 점수 돈이 10만 원을 넘어도, 시드와 잔액 중 적은 쪽만 내고 잔액이 남으면 게임은 계속된다.
-var over = L.newGame(['준석','수현'], 100000, 1500);
-L.charge(over, 0, 1, 100000);
-L.charge(over, 1, 2, 100000);
-L.charge(over, 0, 3, 100000);
-L.charge(over, 1, 4, 100000);
-assert(L.chargeCap(over, 1)===100000 && over.players[1].bal===200000, '시드 10만, 잔액 20만');
-var big = L.calcRound(over, 0, {score:7, go:5, losers:[{idx:1}]});
-assert(big.lines[0].formula.indexOf('144,000')>=0 && big.lines[0].pay===100000, '144000은 시드까지만 '+big.lines[0].pay);
-big.lines[0].pay = 200000;
-big.total = 200000;
-var sumOver = sum(over);
-L.applyRound(over, big);
-assert(over.players[1].bal===100000 && over.players[0].bal===300000, '20만에서 10만만 '+bals(over));
-assert(sum(over)===sumOver, '한도 반영 합계');
-assert(!L.allIn(over).length && L.live(over,0) && L.live(over,1), '잔액이 남으면 다음 판');
-var again = L.calcRound(over, 1, {score:7, go:0, losers:[{idx:0}]});
-assert(again.lines[0].pay===10500, '다음 판 점수 '+again.lines[0].pay);
-var bust = L.newGame(['준석','수현'], 100000, 1500);
+// 시드 10만, A 13만, B 7만. B가 11만을 이기면 A 2만, B 18만. 잔액이 남으면 다음 판.
+var ex = L.newGame(['A','B'], 100000, 2000);
+L.charge(ex, 0, 1, 100000);
+L.charge(ex, 1, 2, 100000);
+ex.players[0].bal = 130000;
+ex.players[1].bal = 70000;
+assert(L.chargeCap(ex, 0)===100000, 'A 첫 충전 10만');
+var exr = L.calcRound(ex, 1, {score:55, go:0, losers:[{idx:0}]});
+assert(exr.lines[0].raw===110000 && exr.lines[0].pay===110000 && !exr.lines[0].allIn, '11만 전액 '+exr.lines[0].pay);
+var sumEx = sum(ex);
+L.applyRound(ex, exr);
+assert(ex.players[0].bal===20000 && ex.players[1].bal===180000, 'A 2만 B 18만 '+bals(ex));
+assert(sum(ex)===sumEx && !L.allIn(ex).length && L.live(ex,0) && L.live(ex,1), '남으면 계속');
+var bust = L.newGame(['A','B'], 100000, 2000);
 L.charge(bust, 0, 1, 100000);
 L.charge(bust, 1, 2, 100000);
-var bustR = L.calcRound(bust, 0, {score:7, go:5, losers:[{idx:1}]});
+bust.players[0].bal = 90000;
+bust.players[1].bal = 110000;
+var bustR = L.calcRound(bust, 1, {score:55, go:0, losers:[{idx:0}]});
+assert(bustR.lines[0].allIn && bustR.lines[0].pay===90000, '올인은 잔액 '+bustR.lines[0].pay);
 L.applyRound(bust, bustR);
-assert(bust.players[1].bal===0 && L.allIn(bust).join()==='수현', '잔액이 0일 때만 올인 '+bust.players[1].bal+' '+L.allIn(bust));
+assert(bust.players[0].bal===0 && bust.players[1].bal===200000 && L.allIn(bust).join()==='A', '잔액 0이면 정산 '+bals(bust));
+var seedLeft = L.newGame(['A','B'], 100000, 2000);
+L.charge(seedLeft, 0, 1, 100000);
+L.charge(seedLeft, 1, 2, 100000);
+seedLeft.players[0].bal = 150000;
+seedLeft.players[1].bal = 50000;
+var sl = L.calcRound(seedLeft, 1, {score:80, go:0, losers:[{idx:0}]});
+assert(sl.lines[0].raw===160000 && sl.lines[0].allIn && sl.lines[0].pay===100000, '올인이면 첫 충전까지만 '+sl.lines[0].pay);
+L.applyRound(seedLeft, sl);
+assert(seedLeft.players[0].bal===50000 && seedLeft.players[1].bal===150000 && !L.allIn(seedLeft).length, '시드만 내고 잔액 남음 '+bals(seedLeft));
 
 console.log('ok', bals(live), 'cap', sc.lines[0].raw, 'poor', pk.pay, 'old', bals(fn), 'seed', sd.lines[0].pay);
