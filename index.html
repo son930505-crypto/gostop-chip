@@ -2928,16 +2928,18 @@ function suhyeonRoundSay(st, r){
   var idx=-1;
   g.players.forEach(function(p,i){ if(String(p.name||'').replace(/\s/g,'')==='수현') idx=i; });
   if(idx<0) return '';
-  var won=r.winner===idx, line=null;
-  (r.lines||[]).forEach(function(x){ if(x.idx===idx) line=x; });
-  if(!won&&!line) return '';
-  var lo=(st&&st.lo&&st.lo[idx])||{};
+  var won=r.winner===idx, mine=null;
+  var lines=(r.lines||[]).map(function(x){
+    var row={name:g.players[x.idx]?g.players[x.idx].name:'', score:x.score, mult:x.mult||1, pay:x.pay||0, raw:x.raw||0, maxim:!!x.maxim, maximCap:x.maximCap||0, capped:!!x.capped, parts:x.parts||[], gobak:x.gobakTo!==undefined&&x.idx===x.gobakTo, gobakSkip:x.gobakTo!==undefined&&x.idx!==x.gobakTo};
+    if(x.idx===idx) mine=row;
+    return row;
+  });
+  if(!won&&!mine) return '';
   return GostopVoice.suhyeonSay({
     played:true, won:won, winnerName:g.players[r.winner]?g.players[r.winner].name:'',
-    score:st?st.score:null, go:st?(st.go||0):0,
-    pi:!!lo.pi, gwang:!!lo.gwang, meong:!!lo.meong, gobak:!!lo.gobak,
-    shake:st?(st.shake||0):0, bomb:st?(st.bomb||0):0,
-    amount:won?(r.total||0):(line.pay||0)
+    score:st?st.score:null, go:st?(+st.go||0):0, ppp:g.ppp,
+    total:won?(r.total||0):(mine.pay||0),
+    lines:won?lines:[mine]
   });
 }
 

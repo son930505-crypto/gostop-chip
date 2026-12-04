@@ -935,33 +935,72 @@
     if (tail) bits.push(String(tail));
     return bits.join(' ') + ((man || cheon) ? ' 원' : '원');
   }
-  // 점수 반영 직후 수현 한 명만 말하는 문장. 그 판에 없으면 빈 문자열.
+  function eun(name) {
+    var c = String(name || '').charCodeAt(String(name || '').length - 1);
+    var bat = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0;
+    return String(name || '') + (bat ? '은' : '는');
+  }
+  function ira(word) {
+    var c = String(word || '').charCodeAt(String(word || '').length - 1);
+    var bat = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0;
+    return String(word || '') + (bat ? '이라' : '라');
+  }
+  function lineTags(parts) {
+    var has = {};
+    (parts || []).forEach(function (p) {
+      var m = String(p).match(/^(.+) x\d+$/);
+      if (!m) return;
+      var lab = m[1];
+      if (lab === '피박') has.pi = true;
+      else if (lab === '광박') has.gwang = true;
+      else if (lab === '멍박') has.meong = true;
+      else if (lab === '흔들기') has.shake = true;
+      else if (lab.indexOf('폭탄') >= 0) has.bomb = true;
+      else if (lab.indexOf('무효') >= 0) has.nagari = true;
+    });
+    var a = [];
+    if (has.pi && has.gwang) a.push('피박광박');
+    else { if (has.pi) a.push('피박'); if (has.gwang) a.push('광박'); }
+    if (has.meong) a.push('멍박');
+    if (has.shake) a.push('흔들기');
+    if (has.bomb) a.push('폭탄');
+    if (has.nagari) a.push('지난 판 무효');
+    return a;
+  }
+  function lineClause(line) {
+    var tags = lineTags(line.parts);
+    if (line.gobakSkip) return eun(line.name) + ' 고박이라 안 냅니다';
+    var point = (line.score !== null && line.score !== undefined && line.score !== '') ? line.score + '점' : '';
+    var times = line.mult > 1 ? ' 곱하기 ' + line.mult + '배' : '';
+    var money = moneySay(line.pay);
+    var cut = '';
+    if (line.maxim) cut += '맥심 한도로 ' + moneySay(line.maximCap || line.pay) + '만';
+    if (line.capped && line.pay < line.raw) cut += (cut ? ', ' : '') + '잔액이 모자라 ' + money + '만';
+    var head = eun(line.name) + ' ';
+    if (line.gobak) head += '고박이라 ';
+    else if (tags.length) head += ira(tags.join(' ')) + ' ';
+    var body = point + times;
+    if (cut) return head + body + '인데, ' + cut + ', ' + money;
+    if (tags.length || line.gobak || line.mult > 1) return head + body + ', ' + money;
+    return head + body + ', ' + money;
+  }
+  // 점수 반영 직후 수현만. lines·pay·mult·parts는 calcRound가 남긴 값.
   function suhyeonSay(opt) {
     opt = opt || {};
     if (!opt.played) return '';
-    var money = moneySay(opt.amount);
     var bits = [];
     if (opt.score !== null && opt.score !== undefined && opt.score !== '') bits.push(opt.score + '점');
     if (opt.go > 0) bits.push(opt.go + '가자');
     var scoreGo = bits.join(' ');
-    var why = [];
-    if (opt.pi && opt.gwang) why.push('피박광박');
-    else {
-      if (opt.pi) why.push('피박');
-      if (opt.gwang) why.push('광박');
-    }
-    if (opt.meong) why.push('멍박');
-    if (opt.gobak) why.push('고박');
-    if (opt.shake > 0) why.push('흔들기');
-    if (opt.bomb > 0) why.push('폭탄');
-    var reason = why.join(' ');
-    if (opt.won) {
-      var how = [scoreGo, reason].filter(Boolean).join(' ');
-      return '수현, ' + (how ? how + '로 ' : '') + money + ' 땄어요';
-    }
-    var mid = [String(opt.winnerName || '').trim(), scoreGo].filter(Boolean).join(' ');
-    if (reason) return '수현, ' + mid + '에 ' + reason + '으로 ' + money + ' 잃었어요';
-    return '수현, ' + mid + '에 ' + money + ' 잃었어요';
+    var open = '수현 ' + (scoreGo || '이 판') + (opt.won ? ' 났어요.' : '');
+    if (!opt.won) open = '수현, ' + String(opt.winnerName || '').trim() + (scoreGo ? ' ' + scoreGo : '') + '에 졌어요.';
+    var dot = [];
+    dot.push(open);
+    if (opt.ppp) dot.push('점당 ' + moneySay(opt.ppp) + '.');
+    (opt.lines || []).forEach(function (line) { dot.push(lineClause(line) + '.'); });
+    var total = moneySay(opt.total != null ? opt.total : opt.amount);
+    dot.push('합쳐서 ' + total + (opt.won ? ' 땄어요.' : ' 잃었어요.'));
+    return dot.join(' ');
   }
 
   var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };

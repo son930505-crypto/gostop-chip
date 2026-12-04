@@ -78,4 +78,16 @@ var voiced = L.calcRound(game(100000), said.winnerIndex, {
 var manual = L.calcRound(game(100000), 0, { score: 5, go: 2, losers: [{ idx: 1, pi: true }, { idx: 2, pi: true, gwang: true }] });
 assert(payOf(voiced, 1).pay === payOf(manual, 1).pay && payOf(voiced, 2).pay === payOf(manual, 2).pay, '음성과 손 입력이 같은 금액');
 
+var jb = L.newGame(['수현', '준석', '세훈'], 100000, 2000);
+[0, 1, 2].forEach(function (i) { L.charge(jb, i, i + 1, 100000); });
+var jbr = L.calcRound(jb, 0, { score: 3, go: 0, losers: [{ idx: 1, gwang: true }, { idx: 2 }] });
+assert(payOf(jbr, 1).pay === 12000 && payOf(jbr, 2).pay === 6000 && jbr.total === 18000, '수현 3점 광박 정산 ' + jbr.total);
+var jbSay = V.suhyeonSay({
+  played: true, won: true, score: 3, go: 0, ppp: jb.ppp, total: jbr.total,
+  lines: jbr.lines.map(function (x) {
+    return { name: jb.players[x.idx].name, score: x.score, mult: x.mult, pay: x.pay, raw: x.raw, parts: x.parts, maxim: !!x.maxim, maximCap: x.maximCap || 0, capped: !!x.capped };
+  })
+});
+assert(jbSay === '수현 3점 났어요. 점당 2천 원. 준석은 광박이라 3점 곱하기 2배, 1만 2천 원. 세훈은 3점, 6천 원. 합쳐서 1만 8천 원 땄어요.', '발표 ' + jbSay);
+
 console.log('ok gostop-review', '피박', payOf(pi, 1).pay, '피박광박', payOf(pi, 2).pay, '잔액500', side.players[1].bal);
