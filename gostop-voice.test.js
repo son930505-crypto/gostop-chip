@@ -198,6 +198,33 @@ assert(V.wakeGate('점수반영 1번 벌금 두번').act === 'speak', '점수반
 assert(V.wakeGate('심판').act === 'arm' && V.wakeGate('심판아').act === 'arm', '호출어만');
 assert(V.wakeGate('준석 죽음', { hot: true }).act === 'speak', '호출어 다음 말');
 assert(V.wakeGate('응', { confirming: true }).act === 'confirm', '확인창 대답은 호출어 없이');
+var handN = ['세훈', '준석', '수현', '민수'];
+function bakOf(p, name) {
+  var i = handN.indexOf(name);
+  return (p.baks || []).filter(function (b) { return b.idx === i; })[0] || null;
+}
+var one = V.parseVoiceScore('세훈 5점 2가자 준석 피박 수현 피박광박', handN);
+assert(one.winner === '세훈' && one.winnerIndex === 0 && one.score === 5 && one.go === 2, '한 문장 승자 점수 고 ' + JSON.stringify(one));
+var jun = bakOf(one, '준석'), suh = bakOf(one, '수현');
+assert(jun && jun.pi && !jun.gwang && suh && suh.pi && suh.gwang, '패자별 박 ' + JSON.stringify(one.baks));
+var rev = V.parseVoiceScore('수현 피박광박 준석 피박 세훈 두가자 다섯 점', handN);
+assert(rev.winner === '세훈' && rev.score === 5 && rev.go === 2 && bakOf(rev, '준석').pi && bakOf(rev, '수현').gwang, '어순 ' + JSON.stringify(rev.baks));
+var part = V.parseVoiceScore('세훈 다섯 점', handN);
+assert(part.winner === '세훈' && part.score === 5 && part.go === null && !(part.baks || []).length, '일부만');
+var onlyGo = V.parseVoiceScore('한가자 세훈', handN);
+assert(onlyGo.winner === '세훈' && onlyGo.go === 1 && onlyGo.score === null, '한가자만');
+var unk = V.parseVoiceScore('세훈 5점 2가자 없는사람 피박', handN);
+assert(unk.winner === '세훈' && unk.score === 5 && unk.missed.join('|').indexOf('없는 이름: 없는사람') >= 0, '없는 이름 ' + unk.missed.join('|'));
+var meong = V.parseVoiceScore('세훈 5점 준석 멍텔 수현 고박', handN);
+assert(bakOf(meong, '준석').meong && bakOf(meong, '수현').gobak && meong.winner === '세훈', '멍텔 고박');
+var aiLos = V.aiJsonToVoice({ winner: '세훈', score: 5, go: 2, losers: [{ who: '준석', pi: true }, { who: '수현', pi: true, gwang: true }] }, handN);
+assert(aiLos.winnerIndex === 0 && aiLos.score === 5 && aiLos.go === 2 && aiLos.baks.length === 2 && aiLos.baks[1].gwang, 'AI 패자 배열');
+var aiMiss = V.aiJsonToVoice({ winner: '세훈', score: 5, go: 2, losers: [{ who: '없는사람', pi: true }] }, handN);
+assert(aiMiss.missed.join('|').indexOf('없는 이름: 없는사람') >= 0 && !aiMiss.baks.length, 'AI 없는 이름');
+var aiAmb = V.commandDecision('마음대로 말해', handN, [], { ok: true, json: { winner: '세훈', score: 5, go: 2, command: '' } });
+assert(aiAmb.source === 'ai' && aiAmb.action.type === 'hand', 'AI 판');
+var ruleHand = V.commandDecision('세훈 5점 2가자 준석 피박 수현 피박광박', handN, [], { ok: false });
+assert(ruleHand.source === 'rule' && ruleHand.action.parsed.go === 2 && ruleHand.action.parsed.baks.length === 2, '규칙 폴백');
 var aiItem = V.aiJsonToVoice({ command: 'fine', commandWho: '2번', commandCount: 3, winner: '', score: -1, go: -1 }, names4);
 assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount === 3, 'AI 벌금 ' + JSON.stringify(aiItem));
 
