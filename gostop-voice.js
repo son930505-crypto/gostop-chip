@@ -437,6 +437,8 @@
         var n = optNum(json.commandCount);
         return n === null ? 1 : n;
       })(),
+      uiLabel: String(json.uiLabel || '').trim(),
+      uiValue: optNum(json.uiValue),
       applied: applied,
       missed: missed
     };
@@ -510,19 +512,152 @@
     return { act: 'speak', text: said };
   }
 
-  // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
+  var CONFIRM_NO = ['하지마', '하지말아', '취소해', '취소', '잠깐대기', '잠깐', '대기', '다시', '싫어', '아니야', '아니요', '아냐', '아니', '안돼', '안해'];
+  var CONFIRM_YES = ['오케이', 'okay', '반영해', '적용해', '좋아요', '좋아', '그래', '해줘', '응', '네', '예', '어', '해', 'ok'];
+  function confirmWordsAt(s, i) {
+    var list = CONFIRM_NO.concat(CONFIRM_YES), best = '', k;
+    for (k = 0; k < list.length; k++) {
+      if (s.indexOf(list[k], i) === i && list[k].length > best.length) best = list[k];
+    }
+    return best;
+  }
+  // 확인창 대답. 긍정과 부정이 같이 있으면 부정. 호출어가 앞에 붙어도 된다.
   function judgeVoiceConfirm(text) {
-    var compact = squash(norm(text));
+    var compact = squash(norm(text)).replace(/점수반영|심판아|심판님|심판요|심판/g, '');
     if (!compact) return null;
-    if (compact.indexOf('점수반영') === 0) compact = compact.slice('점수반영'.length);
-    else compact = compact.replace(/^심판(아|님|요)?/, '');
-    if (!compact) return null;
-    if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
-    if (/^(반영|적용)하지/.test(compact)) return 'no';
-    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요' || compact === '어' || compact === '해' || compact === '해줘') return 'yes';
-    if (/^(어)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
-    if (/^(응|네|예|그래|좋아)(요)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
+    var i = 0, yes = false, no = false;
+    while (i < compact.length) {
+      var w = confirmWordsAt(compact, i);
+      if (!w) { i++; continue; }
+      if (w.length === 1) {
+        var nextKnown = i + 1 < compact.length && confirmWordsAt(compact, i + 1);
+        var nextHangul = i + 1 < compact.length && /[가-힣]/.test(compact.charAt(i + 1));
+        if (nextHangul && !nextKnown) { i++; continue; }
+      }
+      if (CONFIRM_NO.indexOf(w) >= 0) no = true;
+      else yes = true;
+      i += w.length;
+    }
+    if (no) return 'no';
+    if (yes) return 'yes';
     return null;
+  }
+  function isConfirmEcho(heard, spoken) {
+    var a = squash(norm(heard)), b = squash(norm(spoken));
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.length >= 6 && (b.indexOf(a) >= 0 || a.indexOf(b) >= 0)) return true;
+    if (/할까요|누를까요/.test(a) && !/반영해|적용해|취소해|하지마/.test(a)) return true;
+    return false;
+  }
+  function confirmEarPlan(wakeListening) {
+    return wakeListening ? 'resume-wake' : 'start-confirm';
+  }
+  function judgeConfirmIntent(json) {
+    var v = String(json && json.intent || '').trim().toUpperCase();
+    if (v === 'YES') return 'yes';
+    if (v === 'NO') return 'no';
+    if (v === 'UNCLEAR') return 'unclear';
+    return null;
+  }
+  // Gemini가 YES/NO/UNCLEAR를 주면 그 뜻. 키 없음·오류·시간 초과면 단어 목록.
+  function confirmDecision(heard, geminiResult) {
+    if (geminiResult && geminiResult.ok) {
+      var intent = judgeConfirmIntent(geminiResult.json);
+      if (intent) return intent;
+    }
+    return judgeVoiceConfirm(heard);
+  }
+  function confirmIntentPrompt(question, answer) {
+    return '고스톱 확인창 대답의 뜻만 JSON으로 정해. intent는 YES, NO, UNCLEAR 중 하나.\n' +
+      'YES는 반영·적용·동의·진행. NO는 취소·거절·대기·잠깐·싫어. 긍정과 부정이 같이 있으면 NO.\n' +
+      '어느 쪽인지 모르면 UNCLEAR. 앞에 붙은 심판·점수반영은 호출어라 무시해.\n' +
+      '질문: ' + String(question || '') + '\n' +
+      '대답: ' + String(answer || '');
+  }
+  function commandPrompt(text, names, labels) {
+    names = names || [];
+    labels = (labels || []).map(function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).slice(0, 40);
+    return '고스톱 판 입력을 JSON으로만 해석해. 참가자(앞에서부터 1번): ' + names.map(function (n, i) { return (i + 1) + '번 ' + n; }).join(', ') + '.\n' +
+      '항목은 이 페이지에 있는 것만: winner(승자, 참가자 이름 또는 1번·2번 같은 번호, 없으면 빈 문자열), score(점수, 없으면 -1), go(고 횟수, 없으면 -1), shake(흔들기 횟수, 없으면 -1), bomb(폭탄 횟수, 없으면 -1), giveup(총통 포기), pi(피박), gwang(광박), meong(멍박), gobak(고박), piWho/gwangWho/meongWho/gobakWho(그 박을 당한 참가자 이름 또는 번호, 없으면 빈 문자열), unknown(알아듣지 못한 말 배열).\n' +
+      '번호 호칭은 자리입니다. 1번·일번·첫번째는 첫 참가자, 2번·이번·두번째는 둘째 참가자입니다. 이름이 1번이 아니어도 "1번 승리"는 첫 참가자입니다.\n' +
+      '맨 앞에 나오는 N번이 주어이자 승자입니다. 3점·2가자·2고처럼 점수나 고 횟수 앞의 숫자는 플레이어 번호가 아닙니다. 예: "1번 2가자 3점 승리" → winner는 1번, go 2, score 3. 3점을 3번으로 읽지 마세요.\n' +
+      '죽음·죽어·죽었으면 dead에 그 사람 이름이나 N번을 넣으세요. 예: "2번 죽음" → dead는 2번, winner는 빈 문자열. 승자와 죽음이 같이 있으면 승자는 맨 앞 N번, dead는 죽음 옆 사람입니다.\n' +
+      '자유로운 말투도 이해해. 예: "철수가 이고하고 피박 씌워서 다섯 점 났어" → winner 철수, go 2, pi true, score 5.\n' +
+      '이 모임은 고가 영어 go라서 말하면 벌금이 있다. 그래서 고가 들어간 말을 가자로 바꿔 말한다. 고가 들어간 다른 말도 같은 식으로 바뀔 수 있다.\n' +
+      '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n' +
+      '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n' +
+      '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, gwang, cheot, yeon2, yeon3, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이·광 개수는 commandCount에 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n' +
+      '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n' +
+      '정해진 문장이 아니어도 뜻을 기존 동작으로 옮겨. "쉬게 해줘"·"이번 판 빠져"는 dead, "벌금 물려"는 fine, "광 세 장"은 gwang count 3, "첫 뻑"은 cheot, "두 번 연속 뻑"은 yeon2, "세 번 연속 뻑"은 yeon3, "마지막 세 뻑"은 final3, "멍청이"는 fool.\n' +
+      '첫뻑=cheot, 연뻑·2연뻑=yeon2, 3뻑·3연뻑=yeon3, 최종3뻑=final3, 벌금=fine, 멍청이=fool. 예: "벌금 2번 세번" → command fine, commandWho 2번, commandCount 3. "준석 죽음"·"준석이 죽음"·"준석님 죽음"은 dead, commandWho 준석.\n' +
+      '화면 버튼 말은 command에 calc(계산하기·계산해·정산해), next(다음), undo(되돌리기), start(판 시작·다음 판)를 넣으세요. 사람 이름은 비웁니다. 앞에 붙은 심판·점수반영은 호출어라 무시하세요.\n' +
+      '지금 화면에 보이는 조작: ' + (labels.length ? labels.join(', ') : '없음') + '.\n' +
+      '이 중 하나를 누르거나 칸의 숫자를 바꾸라는 말이면 command는 비우고 uiLabel에 목록의 글자를 그대로, 숫자를 말하면 uiValue에 그 숫자(없으면 -1)를 넣으세요. 목록에 없는 버튼은 만들지 마세요.\n' +
+      '말한 문장:\n' + text;
+  }
+  var ITEM_KIND = { dead: 1, gpdead: 1, gwang: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1 };
+  var BUTTON_KIND = { calc: 1, next: 1, undo: 1, start: 1 };
+  function handUsable(p) {
+    if (!p) return false;
+    return p.winnerIndex >= 0 || p.score !== null || p.go !== null || p.pi || p.gwang || p.meong || p.gobak || p.shake !== null || p.bomb !== null || p.giveup || (p.deadIndexes && p.deadIndexes.length);
+  }
+  function actionFromAi(p, controls) {
+    if (!p) return null;
+    var handCore = p.winnerIndex >= 0 || p.go !== null || p.pi || p.gwang || p.meong || p.gobak || p.shake !== null || p.bomb !== null || p.giveup;
+    if (p.itemKind && ITEM_KIND[p.itemKind] && !handCore && p.score === null) {
+      var who = p.itemWho;
+      if (!(who >= 0) && p.deadIndexes && p.deadIndexes.length && (p.itemKind === 'dead' || p.itemKind === 'gpdead')) who = p.deadIndexes[0];
+      return { type: 'item', kind: p.itemKind, whoIndex: who, count: p.itemKind === 'gwang' ? p.itemCount : (p.itemCount > 0 ? p.itemCount : 1) };
+    }
+    if (p.itemKind && BUTTON_KIND[p.itemKind] && !handCore && p.score === null) return { type: 'button', kind: p.itemKind };
+    if (handCore) return { type: 'hand', parsed: p };
+    if (p.uiLabel) {
+      var m = matchVoiceUi(p.uiLabel, controls || []);
+      if (m.ambiguous && m.ambiguous.length > 1) {
+        return { type: 'ambiguous', labels: m.ambiguous.map(function (i) { return controls[i].label; }) };
+      }
+      if (m.index >= 0) {
+        var c = controls[m.index];
+        return { type: 'ui', index: m.index, label: c.label, kind: c.kind, value: p.uiValue };
+      }
+    }
+    if (p.score !== null) return { type: 'hand', parsed: p };
+    if (p.deadIndexes && p.deadIndexes.length) return { type: 'item', kind: 'dead', whoIndex: p.deadIndexes[0], count: 1 };
+    return null;
+  }
+  function ruleAction(text, names, controls) {
+    var cmd = parseVoiceCommand(text, names);
+    if (cmd && cmd.kind) return { type: 'item', kind: cmd.kind, whoIndex: cmd.whoIndex, count: cmd.count };
+    var btn = parseVoiceButton(text);
+    if (btn && btn.kind) return { type: 'button', kind: btn.kind };
+    var probe = parseVoiceScore(text, names);
+    var handish = probe.winnerIndex >= 0 || probe.seatWinner || (probe.deadIndexes && probe.deadIndexes.length);
+    var uiCue = /선택|체크|눌러|해줘|전체화면|기록보기|새게임|계산|정산|되돌|다음/.test(squash(norm(text)));
+    if ((uiCue || !handish) && controls && controls.length) {
+      var m = matchVoiceUi(text, controls);
+      if (m.ambiguous && m.ambiguous.length > 1) {
+        return { type: 'ambiguous', labels: m.ambiguous.map(function (i) { return controls[i].label; }) };
+      }
+      if (m.index >= 0) {
+        var c = controls[m.index];
+        return { type: 'ui', index: m.index, label: c.label, kind: c.kind, value: m.value };
+      }
+    }
+    if (handUsable(probe)) return { type: 'hand', parsed: probe };
+    return null;
+  }
+  // 키가 있고 Gemini가 동작을 주면 그걸 쓰고, 없거나 비면 규칙 해석.
+  function commandDecision(text, names, controls, geminiResult) {
+    controls = controls || [];
+    names = names || [];
+    if (geminiResult && geminiResult.ok) {
+      var act = actionFromAi(aiJsonToVoice(geminiResult.json, names), controls);
+      if (act) return { source: 'ai', action: act };
+    }
+    var rule = ruleAction(text, names, controls);
+    if (rule) return { source: 'rule', action: rule };
+    return { source: 'none', action: null };
   }
 
   var COUNT_WORD = { '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
@@ -660,7 +795,7 @@
     return { index: pool[0].i, value: num ? num.n : null, ambiguous: [] };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
