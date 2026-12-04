@@ -49,6 +49,23 @@
     return String(s || '').replace(/[.,!?~·]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function squash(s) { return norm(s).replace(/\s/g, ''); }
+  function prepCompact(s) {
+    return String(s || '')
+      .replace(/피빡/g, '피박')
+      .replace(/피바(?!박)/g, '피박')
+      .replace(/광빡/g, '광박')
+      .replace(/광바(?!박)/g, '광박')
+      .replace(/점(?:으로|로)?승(?:리)?/g, '점승');
+  }
+  function coverHits(src, hits) {
+    var chars = String(src || '').split('');
+    (hits || []).forEach(function (h) {
+      var a = h.start;
+      if (a > 0 && src.charAt(a - 1) === '승') a -= 1;
+      for (var i = a; i < h.end && i < chars.length; i++) chars[i] = ' ';
+    });
+    return chars.join('');
+  }
 
   function editDist(a, b) {
     var m = a.length, n = b.length, i, j, dp = [];
@@ -245,7 +262,6 @@
   function parseVoiceScore(text, names) {
     names = (names || []).map(function (n) { return String(n); });
     var heard = norm(text);
-    var compact = squash(heard);
     var applied = [], missed = [], unknown = [];
     var out = {
       heard: heard,
@@ -272,7 +288,8 @@
       return out;
     }
 
-    var nameHits = findNames(heard, names);
+    var compact = prepCompact(squash(heard));
+    var nameHits = findNames(compact, names);
     var BAK_TOKENS = [
       { w: '피박광박', pi: 1, gwang: 1 }, { w: '광박피박', pi: 1, gwang: 1 },
       { w: '가자박', gobak: 1 }, { w: '고박', gobak: 1 }, { w: '멍박', meong: 1 }, { w: '멍텔', meong: 1 },
@@ -479,9 +496,8 @@
       if (ids.length === 1) out.bakWho[k] = ids[0];
     });
 
-    var nameScan = compact;
-    nameHits.forEach(function (h) { nameScan = nameScan.split(squash(h.name)).join(' '); });
-    nameScan = nameScan.replace(/피박광박|광박피박|가자박|고박|멍텔|멍박|광박|피박|흔들기|흔듦|흔들|폭탄|총통포기|총통을포기|맞가자|맞고|승리|이겼어|이겼|이김|이긴|점수|죽음|죽어|죽었|사망/g, ' ');
+    var nameScan = coverHits(compact, nameHits);
+    nameScan = nameScan.replace(/피박광박|광박피박|가자박|고박|멍텔|멍박|광박|피박|피박이|흔들기|흔듦|흔들|폭탄|총통포기|총통을포기|맞가자|맞고|승리|이겼어|이겼|이김|이긴|점수|점승|죽음|죽어|죽었|사망/g, ' ');
     nameScan = nameScan.replace(/(?:열아홉|열여덟|열일곱|열여섯|열다섯|열넷|열셋|열둘|열두|열하나|열한|스물|아홉|여덟|일곱|여섯|다섯|하나|둘|셋|넷|열|한|두|세|네|사|오|육|칠|팔|구|일|이|삼|\d+)(?:점|고|가자|번)/g, ' ');
     nameScan = nameScan.replace(/이랑|하고|그리고|둘다|모두|전부/g, ' ');
     Object.keys(GAJA_GO).concat(Object.keys(GO_WORD)).forEach(function (w) { nameScan = nameScan.split(w).join(' '); });
@@ -489,9 +505,8 @@
     nameScan.split(/[^가-힣]+/).forEach(function (w) {
       if (w.length >= 2 && koNumber(w) === null) missed.push('없는 이름: ' + w);
     });
-    var known = compact;
-    nameHits.forEach(function (h) { known = known.split(squash(h.name)).join(' '); });
-    known = known.replace(/피박광박|광박피박|승리|이겼어|이겼|이김|이긴|점수|흔들기|흔듦|흔들|폭탄|피박|광박|멍텔|멍박|고박|가자박|맞가자|맞고|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번/g, ' ');
+    var known = coverHits(compact, nameHits);
+    known = known.replace(/피박광박|광박피박|승리|이겼어|이겼|이김|이긴|점수|점승|흔들기|흔듦|흔들|폭탄|피박이|피박|광박|멍텔|멍박|고박|가자박|맞가자|맞고|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번/g, ' ');
     known = known.replace(new RegExp(Object.keys(GAJA_GO).sort(function (a, b) { return b.length - a.length; }).join('|') + '|\\d+가자', 'g'), ' ');
     known = known.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
     if (known && /[가-힣]{2,}/.test(known)) {
@@ -731,7 +746,8 @@
       '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n' +
       '패자가 여러 명이면 losers 배열에 사람마다 넣으세요. who는 이름이나 N번, pi 피박, gwang 광박, meong 멍박(멍텔), gobak 고박(가자박). 예: "세훈 5점 2가자 준석 피박 수현 피박광박" → winner 세훈, score 5, go 2, losers [{who:"준석",pi:true},{who:"수현",pi:true,gwang:true}]. 2가자·두가자·이가자=go 2, 한가자·일가자=go 1, 삼가자=go 3. 어순이 바뀌어도 점수·고 옆의 박 없는 사람이 승자고, 박 바로 옆 사람이 그 박을 당합니다. 일부만 말해도 있는 항목만 채우세요. 참가자에 없는 이름이나 누구인지 모르면 unknown에 넣고 losers에는 넣지 마세요.\n' +
       '이 모임 멤버는 수현, 준석, 세훈, 미경 네 명입니다. 발음이 비슷하면 그 멤버로 맞추세요. 수연·수헌·수현이=수현, 세운·세후·세훈이=세훈, 준섭·준석이=준석, 미경이=미경.\n' +
-      '이름과 점수가 붙어도 됩니다. "미경4점", "미경사점" → winner 미경, score 4. 박이 하나이고 그 앞에 이름이 여러 명이면 그 이름 모두입니다. "미경4점 준석 세훈 피박", "준석이랑 세훈 피박", "준석 세훈 둘다 피박" → 준석과 세훈 둘 다 pi. 미경·준석·세훈·수현은 참가자 이름 그대로 맞추세요.\n' +
+      '이름과 점수가 붙어도 됩니다. "미경4점", "미경사점" → winner 미경, score 4. "미경 3점승", "삼점승", "3점 승리", "3점으로 승"도 그 사람 점수와 승리입니다. "승"이 다음 이름에 붙어도 그 이름입니다. "승세훈"·"승세운"은 세훈입니다.\n' +
+      '박이 하나이고 그 앞에 이름이 여러 명이면 그 이름 모두입니다. "미경4점 준석 세훈 피박", "준석이랑 세훈 피박", "준석 세훈 둘다 피박" → 준석과 세훈 둘 다 pi. 피바·피빡·피 박·피박이=피박, 광바·광빡=광박. 미경·준석·세훈·수현은 참가자 이름 그대로 맞추세요.\n' +
       '폭탄은 bomb, 흔들기·흔듦은 shake입니다. 서로 바꾸지 마세요. "세훈 3점 폭탄" → winner 세훈, score 3, bomb 1. "폭탄 2번"·"폭탄 두번" → bomb 2. "흔들기 두 번" → shake 2. 횟수 앞의 N번은 사람 번호가 아닙니다.\n' +
       '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, gwang, cheot, yeon2, yeon3, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이·광 개수는 commandCount에 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n' +
       '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n' +
