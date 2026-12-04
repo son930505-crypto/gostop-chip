@@ -359,4 +359,31 @@ var prompt = V.commandPrompt('준석이 쉬게 해줘', jun2, ['점수', '계산
 assert(prompt.indexOf('준석이 쉬게 해줘') >= 0 && prompt.indexOf('점수') >= 0 && prompt.indexOf('계산하기') >= 0 && prompt.indexOf('uiLabel') >= 0, '화면에 보이는 글자를 프롬프트에');
 assert(prompt.indexOf('AIza') < 0, '명령 프롬프트에 키 없음');
 
+assert(V.VOICE_ERR_KEY === 'gostop_voice_err_v1' && V.VOICE_ERR_KEY !== 'gostop_chip_v2' && V.VOICE_ERR_MAX === 300, '오류 기록 키');
+assert(String(V.addVoiceError).indexOf('fetch') < 0 && String(V.addVoiceError).indexOf('http') < 0, '오류 기록은 보내지 않음');
+assert(V.addVoiceError([], { id: 'ok', heard: '세훈 5점', summary: '점수', applied: true }).length === 0, '정상 반영은 안 남김');
+var verrMiss = V.addVoiceError([], {
+  id: 'm', t: 1000, heard: '미경 3점', alts: ['미경 3점', '미경 삼점'],
+  summary: '점수 · 승자 미경 · 3점', missed: ['없는 이름: 세훈'], unknown: ['세훈'],
+  screen: '점수 입력', command: '점수', applied: false
+});
+assert(verrMiss.length === 1 && verrMiss[0].unknown[0] === '세훈' && verrMiss[0].alts.join('|') === '미경 3점|미경 삼점', '못 알아들은 말 ' + JSON.stringify(verrMiss));
+var verrAmb = V.addVoiceError(verrMiss, { id: 'a', t: 2000, heard: '계산', ambiguous: ['계산하기', '계산 취소'], failed: true, screen: '메인', command: '버튼', applied: false });
+assert(verrAmb.length === 2 && verrAmb[0].id === 'a' && verrAmb[0].ambiguous.length === 2, '애매하면 최신순');
+var verrCancel = V.addVoiceError([], { id: 'k', t: 3000, heard: '세훈 5점', alts: ['세훈 5점', '세훈 오점'], cancel: true, applied: false, screen: '결과 확인', command: '점수' });
+assert(verrCancel.length === 1 && verrCancel[0].cancel && !verrCancel[0].applied, '확인 취소');
+var verrEdit = V.addVoiceError(verrCancel, { id: 'k', t: 9000, heard: '세훈 5점', alts: ['세훈 5점', '세훈 오점'], cancel: true, edited: true, applied: true, summary: '점수 · 7점', screen: '결과 확인', command: '점수' });
+assert(verrEdit.length === 1 && verrEdit[0].applied && verrEdit[0].edited && verrEdit[0].cancel && verrEdit[0].t === 3000, '수정 후 반영은 같은 기록');
+var verrCap = [], vi;
+for (vi = 0; vi < 305; vi++) verrCap = V.addVoiceError(verrCap, { id: 'n' + vi, t: vi, failed: true, heard: '말' + vi, summary: '실패' });
+assert(verrCap.length === 300 && verrCap[0].heard === '말304' && verrCap[299].heard === '말5', '최대 300');
+var verrText = V.voiceErrText(verrMiss);
+assert(verrText.indexOf('미경 3점') >= 0 && verrText.indexOf('미경 삼점') >= 0 && verrText.indexOf('없는 이름: 세훈') >= 0 && verrText.indexOf('반영 안 됨') >= 0 && verrText.indexOf('점수 입력') >= 0, '복사 텍스트 ' + verrText);
+var verrUnk = V.parseVoiceScore('세훈 5점 없는사람 피박', ['세훈', '준석']);
+assert(verrUnk.unknown && verrUnk.unknown.indexOf('없는사람') >= 0, 'unknown ' + JSON.stringify(verrUnk.unknown));
+var verrPage = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
+assert(verrPage.indexOf('id="verrbtn"') >= 0 && verrPage.indexOf('음성인식 오류기록') >= 0, '탭');
+assert(verrPage.indexOf('전체 복사') >= 0 && verrPage.indexOf('navigator.share') >= 0 && verrPage.indexOf('기록 지우기') >= 0 && verrPage.indexOf("confirm('음성인식 오류기록을 모두 지울까요?')") >= 0, '복사·지우기');
+assert(verrPage.indexOf('gostop_voice_err_v1') >= 0 && verrPage.indexOf('GostopVoice.addVoiceError') >= 0, '저장은 추가 함수만');
+
 console.log('ok gostop-voice');

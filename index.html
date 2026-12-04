@@ -122,12 +122,12 @@ summary{font-size:21px;font-weight:700}
 /* 전체화면 버튼 */
 .fsbtn{width:auto;margin:0;padding:4px 10px;font-size:14px;line-height:1.2;font-weight:700;background:#1e3329;color:#bfe3cc;border:1px solid #3a5a48;border-radius:10px;white-space:nowrap;flex:none;cursor:pointer}
 .nofs .fsx{display:none!important}
-.ro #newgbtn,.ro .tbg,.nog .tbg{display:none!important}
+.ro #newgbtn,.ro .tbg,.nog .tbg,.ro #verrbtn{display:none!important}
 .fsbtn:disabled{opacity:.35}
 </style>
 </head>
 <body>
-<header><h1>고스톱 칩 관리</h1><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="fsbtn fsx" onclick="fsToggle()">⛶ 전체화면</button><button type="button" class="fsbtn" id="newgbtn" style="background:#5a1e1e;color:#ffd6d6;border-color:#8a3a3a" onclick="resetAll()">↺ 새게임</button><button type="button" class="fsbtn tbg" id="logbtn" onclick="view='log';render()">📋 기록보기</button><button type="button" class="fsbtn tbg" id="ubtn" onclick="hUndo()">◀ 되돌리기</button><button type="button" class="fsbtn tbg" id="rbtn" onclick="hRedo()">다음 ▶</button><span id="mult" class="tag hide"></span></div></header>
+<header><h1>고스톱 칩 관리</h1><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="fsbtn fsx" onclick="fsToggle()">⛶ 전체화면</button><button type="button" class="fsbtn" id="newgbtn" style="background:#5a1e1e;color:#ffd6d6;border-color:#8a3a3a" onclick="resetAll()">↺ 새게임</button><button type="button" class="fsbtn tbg" id="logbtn" onclick="view='log';render()">📋 기록보기</button><button type="button" class="fsbtn" id="verrbtn" onclick="view='verr';render()">음성인식 오류기록</button><button type="button" class="fsbtn tbg" id="ubtn" onclick="hUndo()">◀ 되돌리기</button><button type="button" class="fsbtn tbg" id="rbtn" onclick="hRedo()">다음 ▶</button><span id="mult" class="tag hide"></span></div></header>
 <div id="robar" class="robar hide"></div>
 <main id="app"></main>
 
@@ -1538,6 +1538,7 @@ function render(){
   var m=$('mult');
   if (g && g.nextMult>1){ m.textContent='다음 판 x'+g.nextMult; m.classList.remove('hide'); } else m.classList.add('hide');
   if (view==='hist') return renderHist();
+  if (view==='verr') return renderVerr();
   if (!g) return renderSetup();
   if (view==='main') L.syncPpp(g, Date.now());
   ({share:renderShare, main:renderMain, s1:renderS1, s2:renderS2, s3:renderS3, log:renderLog, chg:renderChg, fine:renderFine, pk:renderPk, evh:renderEvh, end:renderEnd, set:renderSet, void:renderVoid})[view]();
@@ -1981,6 +1982,7 @@ function toS2(){
   if(draft&&!voicedScore) st.score='';
   losers.forEach(function(i){ st.lo[i]={pi:false,gwang:false,meong:false,gobak:false}; });
   if (draft) applyVoiceOnS2(draft);
+  if(voiceCue && !voiceCue.draft) voiceCue.draft=voiceDraftNow();
   view='s2'; render();
   if(!cont) return;
   var ask=voiceNameAsk(st.voiceMiss);
@@ -2048,19 +2050,78 @@ function voiceNoteHtml(){
     ((st.voiceMiss&&st.voiceMiss.length)?'<p class="warn" id="voicemiss">'+esc(st.voiceMiss.join(' · '))+'</p>':'')+
     '<p class="note" id="voicenext">'+next+'</p></div>';
 }
+function voiceAltList(result){
+  var out=[];
+  if(!result) return out;
+  try{
+    var n=result.length||0, j;
+    for(j=0;j<n;j++){
+      var t=result[j]&&result[j].transcript;
+      t=String(t||'').trim();
+      if(t && out.indexOf(t)<0) out.push(t);
+    }
+  }catch(e){}
+  return out;
+}
+function voiceScreenName(){
+  return {main:'메인', s1:'승자 고르기', s2:'점수 입력', s3:'결과 확인', log:'기록', set:'설정', verr:'음성인식 오류기록', end:'정산', fine:'벌금', pk:'뻑', chg:'충전', share:'공유', void:'무효', hist:'지난 정산', evh:'이벤트'}[view]||view||'';
+}
+function voiceErrKey(){ return (window.GostopVoice&&GostopVoice.VOICE_ERR_KEY)||'gostop_voice_err_v1'; }
+function voiceErrLoad(){ try{ var a=JSON.parse(localStorage.getItem(voiceErrKey())); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function voiceErrAdd(raw){
+  if(!window.GostopVoice||!GostopVoice.addVoiceError||!raw) return;
+  try{ localStorage.setItem(voiceErrKey(), JSON.stringify(GostopVoice.addVoiceError(voiceErrLoad(), raw))); }catch(e){}
+}
+var voiceCue=null;
+function voiceDraftNow(){
+  var lo={};
+  Object.keys((st&&st.lo)||{}).forEach(function(k){ var x=st.lo[k]||{}; lo[k]={pi:!!x.pi,gwang:!!x.gwang,meong:!!x.meong,gobak:!!x.gobak}; });
+  return JSON.stringify({w:st&&st.w, score:st&&st.score, go:st&&st.go, shake:st&&st.shake, bomb:st&&st.bomb, giveup:!!(st&&st.giveup), lo:lo});
+}
+function voiceCueBegin(heard, alts, command){
+  if(voiceCue) voiceCueFinish({applied:false});
+  alts=(alts||[]).map(function(s){ return String(s||'').trim(); }).filter(Boolean);
+  heard=String(heard||alts[0]||'').trim();
+  if(heard && alts.indexOf(heard)<0) alts.unshift(heard);
+  voiceCue={id:'v'+Date.now().toString(36)+Math.random().toString(16).slice(2,6), t:Date.now(), heard:heard, alts:alts, summary:'', missed:[], unknown:[], ambiguous:[], screen:voiceScreenName(), command:command||'', applied:false, edited:false, cancel:false, failed:false, draft:null};
+}
+function voiceCuePatch(p){
+  if(!voiceCue) voiceCueBegin(p&&p.heard, p&&p.alts, p&&p.command);
+  Object.keys(p||{}).forEach(function(k){ voiceCue[k]=p[k]; });
+}
+function voiceCueFinish(p){
+  if(p) voiceCuePatch(p);
+  if(voiceCue) voiceErrAdd(voiceCue);
+  voiceCue=null;
+}
+function voiceErrKeep(){
+  if(voiceCue && window.GostopVoice && GostopVoice.voiceErrWorth(voiceCue)) voiceErrAdd(voiceCue);
+}
 function voiceStart(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR||!window.GostopVoice){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); return; }
+  if(!SR||!window.GostopVoice){
+    voiceCueBegin('', [], '인식');
+    voiceCueFinish({failed:true, applied:false, missed:['이 브라우저는 음성인식 미지원'], summary:'인식 불가', command:'인식', screen:voiceScreenName()});
+    st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); return;
+  }
   wakePause();
   var rec=new SR();
   rec.lang='ko-KR';
   rec.interimResults=false;
   rec.continuous=false;
-  rec.onresult=function(ev){ var text=''; try{ text=ev.results[0][0].transcript; }catch(e){} voiceFromSpeech(text); };
+  rec.onresult=function(ev){ var alts=[]; try{ alts=voiceAltList(ev.results[0]); }catch(e){} voiceFromSpeech(alts[0]||'', false, false, alts); };
   function wakeBack(){ if(wakeOn()&&!document.hidden&&!RO) wakeListen(); }
-  rec.onerror=function(){ st.voiceMiss=['음성을 알아듣지 못했어요']; render(); wakeBack(); };
+  rec.onerror=function(){
+    voiceCueBegin('', [], '인식');
+    voiceCueFinish({failed:true, applied:false, missed:['음성을 알아듣지 못했어요'], summary:'인식 실패', command:'인식', screen:voiceScreenName()});
+    st.voiceMiss=['음성을 알아듣지 못했어요']; render(); wakeBack();
+  };
   rec.onend=function(){ wakeBack(); };
-  try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack(); }
+  try{ rec.start(); }catch(e){
+    voiceCueBegin('', [], '인식');
+    voiceCueFinish({failed:true, applied:false, missed:['이 브라우저는 음성인식 미지원'], summary:'인식 불가', command:'인식', screen:voiceScreenName()});
+    st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack();
+  }
 }
 var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null;
 var WAKE_FOLLOW_MS=8000;
@@ -2122,8 +2183,8 @@ function wakeListen(){
     var i=ev.resultIndex||0;
     for(;i<ev.results.length;i++){
       if(!ev.results[i].isFinal) continue;
-      var text=''; try{ text=ev.results[i][0].transcript; }catch(e){}
-      wakeHeard(text);
+      var alts=[]; try{ alts=voiceAltList(ev.results[i]); }catch(e){}
+      wakeHeard(alts[0]||'', alts);
     }
   };
   rec.onerror=function(ev){
@@ -2132,6 +2193,8 @@ function wakeListen(){
       if(wakeRec===rec) wakeRec=null;
       wakeGen++;
       st.voiceMiss=['마이크 권한이 없어 호출어를 못 들어요'];
+      voiceCueBegin('', [], '호출어');
+      voiceCueFinish({failed:true, applied:false, missed:['마이크 권한이 없어 호출어를 못 들어요'], summary:'마이크 권한 없음', command:'호출어', screen:voiceScreenName()});
       render();
     }
   };
@@ -2233,12 +2296,14 @@ function voiceRunUiAct(act){
 function voiceMissHeard(text){
   var msg='못 알아들었어요: '+(text||'');
   st.voiceHeard=text||''; st.voiceApplied=[]; st.voiceMiss=[msg]; st.voiceAsk=false; st.voiceItem=false;
+  voiceCuePatch({failed:true, applied:false, heard:text||'', missed:[msg], summary:'명령 실패', command:(voiceCue&&voiceCue.command)||'인식', screen:voiceScreenName()});
+  voiceCueFinish();
   render(); voiceSpeak(msg);
 }
-function wakeHeard(text){
+function wakeHeard(text, alts){
   if(!window.GostopVoice||!g||!text) return;
   var gate=window.GostopVoice.wakeGate(text, {confirming:!!(st&&st.voiceConfirm), hot:!!wakeHot});
-  if(gate.act==='confirm'){ voiceConfirmHeard(text); return; }
+  if(gate.act==='confirm'){ voiceConfirmHeard(text, alts); return; }
   if(gate.act==='silent') return;
   if(gate.act==='arm'){
     wakeArmFollow(); wakeBeep();
@@ -2247,7 +2312,7 @@ function wakeHeard(text){
     return;
   }
   wakeClearFollow();
-  voiceFromSpeech(gate.text, true, true);
+  voiceFromSpeech(gate.text, true, true, alts);
 }
 var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
@@ -2321,25 +2386,40 @@ function voiceControls(){
   return voiceEls().map(function(c){ return {label:c.label, kind:c.kind}; });
 }
 function voiceApplyDecision(d, text, note, asMiss){
+  if(!voiceCue) voiceCueBegin(text, [], '인식');
   if(!d||!d.action){
+    voiceCuePatch({failed:true, applied:false, heard:text||'', missed:['못 알아들었어요: '+(text||'')], summary:'명령 실패', command:'인식', screen:voiceScreenName()});
     if(st&&(st.voiceFromWake||!wakeHot)) voiceMissHeard(text);
+    else voiceCueFinish();
     return;
   }
   var a=d.action;
-  if(a.type==='item') return voiceOfferItem({kind:a.kind, whoIndex:a.whoIndex, count:a.count, heard:text});
-  if(a.type==='button') return voiceOfferButton({kind:a.kind, heard:text});
+  if(a.type==='item'){
+    voiceCuePatch({command:a.kind||'명령', summary:a.kind||'명령', heard:text||'', screen:voiceScreenName()});
+    return voiceOfferItem({kind:a.kind, whoIndex:a.whoIndex, count:a.count, heard:text});
+  }
+  if(a.type==='button'){
+    voiceCuePatch({command:a.kind||'버튼', summary:a.kind||'버튼', heard:text||'', screen:voiceScreenName()});
+    return voiceOfferButton({kind:a.kind, heard:text});
+  }
   if(a.type==='ambiguous'){
     var msg='어느 쪽인가요? '+(a.labels||[]).slice(0,3).join(', ');
     st.voiceHeard=text; st.voiceApplied=[]; st.voiceMiss=[msg]; st.voiceAsk=false; st.voiceItem=false; st.voiceButton=false;
+    voiceCuePatch({failed:true, applied:false, ambiguous:a.labels||[], missed:[msg], summary:msg, command:'버튼', heard:text||'', screen:voiceScreenName()});
+    voiceCueFinish();
     render(); voiceSpeak(msg);
     return;
   }
   if(a.type==='ui'){
     var c=voiceFindUi(a);
-    if(!c){ if(st&&(st.voiceFromWake||!wakeHot)) voiceMissHeard(text); return; }
-    if(c.danger) return voiceOfferUi(c, a.value, text);
+    if(!c){ if(st&&(st.voiceFromWake||!wakeHot)) voiceMissHeard(text); else voiceCueFinish({failed:true, applied:false, missed:['버튼을 못 찾음'], summary:'버튼 실패'}); return; }
+    if(c.danger){
+      voiceCuePatch({command:c.label, summary:c.label, heard:text||'', screen:voiceScreenName()});
+      return voiceOfferUi(c, a.value, text);
+    }
     voiceRunUi(c, a.value);
     st.voiceHeard=text; st.voiceApplied=[c.label+' 했어요']; st.voiceMiss=[];
+    voiceCueFinish({applied:true, command:c.label, summary:c.label, heard:text||'', screen:voiceScreenName()});
     render(); voiceSpeak(String(c.label).replace(/\s/g,'').slice(0,12)+' 했어요');
     return;
   }
@@ -2350,11 +2430,17 @@ function voiceApplyDecision(d, text, note, asMiss){
   st.voiceMiss=(parsed.missed||[]).slice();
   st.voiceWhole=false;
   if(note){ if(asMiss) st.voiceMiss.unshift(note); else st.voiceApplied.unshift(note); }
-  if(whole){ voiceOpenHand(parsed); return; }
-  if(view==='s2'){ applyVoiceOnS2(parsed); render(); return; }
-  if(view==='main'){ voiceOpenHand(parsed); return; }
+  voiceCuePatch({
+    command:'점수', heard:text||'', screen:voiceScreenName(),
+    summary:window.GostopVoice&&GostopVoice.voiceErrSummary?GostopVoice.voiceErrSummary(parsed, '점수'):'',
+    missed:(st.voiceMiss||[]).slice(), unknown:(parsed.unknown||[]).slice(), ambiguous:(parsed.ambiguous||[]).slice()
+  });
+  if(whole){ voiceOpenHand(parsed); voiceErrKeep(); return; }
+  if(view==='s2'){ applyVoiceOnS2(parsed); if(voiceCue && !voiceCue.draft) voiceCue.draft=voiceDraftNow(); voiceErrKeep(); render(); return; }
+  if(view==='main'){ voiceOpenHand(parsed); voiceErrKeep(); return; }
   if(parsed.winnerIndex>=0) st.w=parsed.winnerIndex;
   st.voiceDraft=parsed;
+  voiceErrKeep();
   render();
 }
 function voiceHandReady(){
@@ -2368,6 +2454,8 @@ function voiceHold(msg){
   st.voiceGate=msg;
   st.voiceMiss=(st.voiceMiss||[]).concat([msg]);
   view='s1';
+  voiceCuePatch({failed:true, applied:false, missed:(st.voiceMiss||[]).slice(), summary:((voiceCue&&voiceCue.summary)?voiceCue.summary+' · ':'')+msg, screen:voiceScreenName()});
+  voiceErrKeep();
   render();
   voiceSpeak(msg);
 }
@@ -2384,6 +2472,8 @@ function voiceApplySpokenDead(idxs){
 function voiceOpenHand(parsed){
   if(actList().length<2){
     st.voiceMiss=(st.voiceMiss||[]).concat(['잔액 있는 사람이 2명 이상이어야 해요']);
+    voiceCuePatch({failed:true, applied:false, missed:(st.voiceMiss||[]).slice(), summary:'잔액 있는 사람이 2명 이상이어야 해요', screen:voiceScreenName()});
+    voiceErrKeep();
     render();
     voiceSpeak('잔액 있는 사람이 2명 이상이어야 해요');
     return;
@@ -2415,8 +2505,9 @@ function voiceUseParser(text, why){
   var names=(g.players||[]).map(function(p){ return p.name; });
   voiceApplyDecision(window.GostopVoice.commandDecision(text, names, voiceControls(), {ok:false}), text, why, true);
 }
-function voiceFromSpeech(text, whole, fromWake){
+function voiceFromSpeech(text, whole, fromWake, alts){
   if(!g) return;
+  voiceCueBegin(text, alts, '점수');
   st.voiceWhole=!!whole;
   st.voiceFromWake=!!fromWake;
   var names=(g.players||[]).map(function(p){ return p.name; });
@@ -2607,8 +2698,8 @@ function voiceConfirmListen(){
     var i=ev.resultIndex||0;
     for(;i<ev.results.length;i++){
       if(!ev.results[i].isFinal) continue;
-      var text=''; try{ text=ev.results[i][0].transcript; }catch(e){}
-      voiceConfirmHeard(text);
+      var alts=[]; try{ alts=voiceAltList(ev.results[i]); }catch(e){}
+      voiceConfirmHeard(alts[0]||'', alts);
     }
   };
   rec.onend=function(){
@@ -2626,7 +2717,7 @@ function voiceConfirmOpen(){
   render();
   voiceAskSpeak(st.voiceAskText);
 }
-function voiceConfirmHeard(text){
+function voiceConfirmHeard(text, alts){
   if(!st||!st.voiceConfirm||!window.GostopVoice) return;
   if(view!=='s3' && !st.voiceItem && !st.voiceButton && !st.voiceUi) return;
   if(window.speechSynthesis&&speechSynthesis.speaking) return;
@@ -2639,6 +2730,7 @@ function voiceConfirmHeard(text){
     if(decision==='yes') return voiceConfirmYes();
     if(decision==='no') return voiceConfirmNo();
     if(decision==='unclear'){
+      voiceErrAdd({failed:true, applied:false, heard:heard, alts:alts||[], missed:['확인 대답을 못 알아들었어요'], summary:'확인 대답 실패', command:'확인', screen:voiceScreenName(), t:Date.now()});
       var again='반영할까요? 네/아니오로 답해 주세요';
       st.voiceConfirmNote=again; st.voiceAskText=again;
       voiceConfirmArmTimer();
@@ -2646,6 +2738,7 @@ function voiceConfirmHeard(text){
       voiceAskSpeak(again);
       return;
     }
+    voiceErrAdd({failed:true, applied:false, heard:heard, alts:alts||[], missed:['확인 대답을 못 알아들었어요'], summary:'확인 대답 실패', command:'확인', screen:voiceScreenName(), t:Date.now()});
     voiceConfirmArmTimer();
     st.voiceConfirmNote='못 알아들었어요. 반영해, 응, 네 / 아니, 취소, 다시';
     render();
@@ -2668,16 +2761,19 @@ function voiceConfirmYes(){
     st.voiceItem=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceItemAct=null;
     voiceConfirmCleanup();
     voiceItemRun(act);
+    if(voiceCue) voiceCueFinish({applied:true, screen:voiceScreenName()});
   } else if(st&&st.voiceButton){
     var b=st.voiceButtonAct;
     st.voiceButton=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceButtonAct=null;
     voiceConfirmCleanup();
     voiceButtonRun(b);
+    if(voiceCue) voiceCueFinish({applied:true, screen:voiceScreenName()});
   } else if(st&&st.voiceUi){
     var u=st.voiceUiAct;
     st.voiceUi=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceUiAct=null;
     voiceConfirmCleanup();
     voiceRunUiAct(u);
+    if(voiceCue) voiceCueFinish({applied:true, command:(u&&u.label)||'버튼', screen:voiceScreenName()});
   } else if(view==='s3'){
     if(st){ st.voiceAsk=false; st.voiceConfirm=false; }
     voiceConfirmCleanup();
@@ -2691,6 +2787,11 @@ function voiceConfirmYes(){
 function voiceConfirmNo(){
   voiceConfirmGen++;
   var item=st&&(st.voiceItem||st.voiceButton||st.voiceUi);
+  if(voiceCue){
+    voiceCuePatch({cancel:true, applied:false, screen:voiceScreenName(), command:(voiceCue.command||'확인')});
+    if(item) voiceCueFinish();
+    else voiceErrAdd(voiceCue);
+  }
   if(st){
     st.voiceAsk=false; st.voiceConfirm=false; st.voiceItem=false; st.voiceButton=false; st.voiceUi=false; st.voiceAskText=''; st.voiceItemAct=null; st.voiceButtonAct=null; st.voiceUiAct=null;
     st.voiceMiss=[item?'취소했어요':'취소했어요. 뒤로 가서 고치거나, 이대로 반영을 누르세요'];
@@ -2730,6 +2831,8 @@ function voiceItemBlock(cmd){
 function voiceItemSay(msg){
   if(st) st.voiceFail=true;
   st.voiceMiss=[msg]; st.voiceApplied=[]; st.voiceAsk=false; st.voiceItem=false;
+  voiceCuePatch({failed:true, applied:false, missed:[msg], summary:msg, screen:voiceScreenName()});
+  voiceCueFinish();
   render(); voiceSpeak(msg);
   return false;
 }
@@ -2925,6 +3028,10 @@ function applyIt(){
   if (evw>=0 && evOut[evw] && !g.admin) return alert('죽은 사람·광팔이는 이벤트 성공자가 될 수 없어요');
   var r=curRes();
   var suhScore=st?st.score:null, suhGo=st?(+st.go||0):0, suhRound=(g.round||0)+1;
+  if(voiceCue){
+    var edited=!!(voiceCue.draft && voiceDraftNow()!==voiceCue.draft);
+    voiceCueFinish({applied:true, edited:edited, screen:'결과 확인', command:voiceCue.command||'점수'});
+  }
   snap();
   var rn=Object.keys(st.rest||{}).map(function(i){return g.players[i].name;});
   var dn=Object.keys(st.dead||{}).map(function(i){return g.players[i].name;});
@@ -2964,6 +3071,53 @@ function suhyeonRoundSay(score, go, r, handRound){
   });
 }
 
+function renderVerr(){
+  var list=voiceErrLoad();
+  var h='<div class="box" id="verrbox"><h2>음성인식 오류기록</h2><p class="note">이 폰에만 '+list.length+'건 저장해요. 게임 기록과 따로이고, 밖으로 보내지 않아요. 최대 300건, 최신이 위입니다.</p>';
+  h+='<button type="button" class="b2" id="verrcopy" onclick="voiceErrCopy()">전체 복사</button>';
+  h+='<button type="button" class="b3" id="verrclear" onclick="voiceErrClear()">기록 지우기</button>';
+  h+='<button type="button" class="b3" onclick="view=\'main\';render()">돌아가기</button>';
+  if(!list.length) h+='<p id="verrempty">아직 없어요</p>';
+  list.forEach(function(row, i){
+    var when=''; try{ when=fmtTime(row.t); }catch(e){ when=''; }
+    var tail=row.applied?'반영됨':'반영 안 됨';
+    if(row.cancel) tail+=' · 확인 취소';
+    if(row.edited) tail+=' · 수정';
+    if(row.failed) tail+=' · 실패';
+    h+='<div class="log" id="verr'+i+'"><b>'+esc(when)+'</b> · '+esc(row.screen||'')+' · '+esc(row.command||'')+'<br>들은 말: '+esc(row.heard||'(없음)');
+    if(row.alts&&row.alts.length>1) h+='<br>후보: '+esc(row.alts.join(' | '));
+    h+='<br>요약: '+esc(row.summary||'')+'<br>못 알아들음: '+esc((row.missed||[]).join(' · '));
+    if(row.unknown&&row.unknown.length) h+='<br>모르는 말: '+esc(row.unknown.join(', '));
+    if(row.ambiguous&&row.ambiguous.length) h+='<br>애매함: '+esc(row.ambiguous.join(', '));
+    h+='<br>최종: '+esc(tail)+'</div>';
+  });
+  h+='</div>';
+  app.innerHTML=h;
+}
+function voiceErrCopy(){
+  var text=window.GostopVoice&&GostopVoice.voiceErrText?GostopVoice.voiceErrText(voiceErrLoad()):'';
+  function fallback(){
+    var ta=document.createElement('textarea');
+    ta.value=text; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(ta);
+  }
+  function shareOrAlert(copied){
+    if(navigator.share){
+      navigator.share({title:'음성인식 오류기록', text:text}).catch(function(){ if(copied) alert('복사했어요'); });
+      return;
+    }
+    if(copied) alert('복사했어요');
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){ shareOrAlert(true); }, function(){ fallback(); shareOrAlert(true); });
+  } else { fallback(); shareOrAlert(true); }
+}
+function voiceErrClear(){
+  if(!confirm('음성인식 오류기록을 모두 지울까요?')) return;
+  try{ localStorage.removeItem(voiceErrKey()); }catch(e){}
+  render();
+}
 function renderLog(){
   var h='<div class="box"><h2>기록</h2>';
   if(!g.log.length) h+='<p>아직 기록이 없어요</p>';
