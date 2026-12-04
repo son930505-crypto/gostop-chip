@@ -67,4 +67,19 @@ assert(V.judgeVoiceConfirm('1번 다섯 점') === null, '점수 말은 답이 �
 assert(V.judgeVoiceConfirm('어떻게') === null, '어 로 시작하는 다른 말');
 assert(V.judgeVoiceConfirm('') === null, '빈 말');
 
+var gaja3 = V.parseVoiceScore('철수 삼가자 다섯 점', names);
+assert(gaja3.winner === '철수' && gaja3.go === 3 && gaja3.score === 5 && !gaja3.gobak, '삼가자 ' + JSON.stringify(gaja3));
+var gaja2 = V.parseVoiceScore('영희 두가자 가자박 7점', names);
+assert(gaja2.winner === '영희' && gaja2.go === 2 && gaja2.gobak && gaja2.score === 7, '두가자 가자박 ' + JSON.stringify(gaja2));
+assert(V.parseVoiceScore('1번 네가자 다섯점', ['철수', '영희']).go === 4, '네가자');
+assert(V.parseVoiceScore('한가자', names).go === 1 && V.parseVoiceScore('일가자', names).go === 1, '한가자 일가자');
+assert(V.parseVoiceScore('이가자', names).go === 2 && V.parseVoiceScore('사가자', names).go === 4, '이가자 사가자');
+assert(V.parseVoiceScore('다섯가자', names).go === 5 && V.parseVoiceScore('오가자', names).go === 5, '다섯가자 오가자');
+assert(V.parseVoiceScore('3가자', names).go === 3, '숫자 가자');
+var onlyBak = V.parseVoiceScore('가자박', names);
+assert(onlyBak.gobak && onlyBak.go === null, '가자박은 고 횟수 아님 ' + JSON.stringify(onlyBak));
+var mat = V.parseVoiceScore('맞가자 다섯 점', names);
+assert(mat.score === 5 && mat.go === null && mat.gobak === false && mat.missed.join(' ').indexOf('맞가자') < 0, '맞가자 ' + mat.missed.join('|'));
+assert(V.parseVoiceScore('다섯 점 이고', names).go === 2, '이고는 그대로');
+
 console.log('ok gostop-voice');

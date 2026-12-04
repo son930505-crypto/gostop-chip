@@ -22,8 +22,28 @@
     '일곱고': 7, '칠고': 7,
     '여덟고': 8, '팔고': 8,
     '아홉고': 9, '구고': 9,
-    '열고': 10, '십고': 10
+    '열고': 10, '십고': 10,
+    '원고': 1, '투고': 2, '포고': 4
   };
+  // '고'(영어 go) 벌금 때문에 '가자'로 바꿔 말한다. N가자 = 고 N번, 가자박 = 고박, 맞가자 = 맞고(칸 없음).
+  var GAJA_GO = {
+    '다섯가자': 5, '여섯가자': 6, '일곱가자': 7, '여덟가자': 8, '아홉가자': 9, '쓰리가자': 3,
+    '한가자': 1, '일가자': 1, '원가자': 1,
+    '두가자': 2, '이가자': 2, '투가자': 2,
+    '세가자': 3, '삼가자': 3,
+    '네가자': 4, '사가자': 4, '포가자': 4,
+    '오가자': 5, '육가자': 6, '칠가자': 7, '팔가자': 8, '구가자': 9,
+    '열가자': 10, '십가자': 10
+  };
+  function goFromGaja(compact) {
+    var m = compact.match(/(\d+)가자/);
+    if (m) return parseInt(m[1], 10);
+    var words = Object.keys(GAJA_GO).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < words.length; i++) {
+      if (compact.indexOf(words[i]) >= 0) return GAJA_GO[words[i]];
+    }
+    return null;
+  }
 
   function norm(s) {
     return String(s || '').replace(/[.,!?~·]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -260,6 +280,7 @@
         if (compact.indexOf(words[wi]) >= 0) { go = GO_WORD[words[wi]]; break; }
       }
     }
+    if (go === null) go = goFromGaja(compact);
     if (go === null) {
       var g2 = compact.match(/고(?:를)?([가-힣]{1,3}|\d+)번/);
       if (g2) go = /^\d+$/.test(g2[1]) ? parseInt(g2[1], 10) : koNumber(g2[1]);
@@ -297,10 +318,12 @@
     flag('gwang', '광박', '광박');
     flag('meong', '멍박', '멍박');
     flag('gobak', '고박', '고박');
+    if (!out.gobak) flag('gobak', '가자박', '고박');
 
     var known = compact;
     nameHits.forEach(function (h) { known = known.split(squash(h.name)).join(' '); });
-    known = known.replace(/승리|이겼어|이겼|이김|이긴|점수|흔들기|흔들|폭탄|피박|광박|멍박|고박|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번|를|을|은|는|이|가/g, ' ');
+    known = known.replace(/승리|이겼어|이겼|이김|이긴|점수|흔들기|흔들|폭탄|피박|광박|멍박|고박|가자박|맞가자|맞고|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번|를|을|은|는|이|가/g, ' ');
+    known = known.replace(new RegExp(Object.keys(GAJA_GO).sort(function (a, b) { return b.length - a.length; }).join('|') + '|\\d+가자', 'g'), ' ');
     known = known.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
     if (known && /[가-힣]{2,}/.test(known)) {
       known.split(' ').forEach(function (w) {
