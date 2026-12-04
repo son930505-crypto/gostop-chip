@@ -425,7 +425,7 @@
       seatWinner: false,
       itemKind: (function () {
         var k = String(json.command || '').trim();
-        return { dead: 1, gpdead: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
+        return { dead: 1, gpdead: 1, gwang: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1, calc: 1, next: 1, undo: 1, start: 1 }[k] ? k : '';
       })(),
       itemWho: (function () {
         var w = String(json.commandWho || '').trim();
@@ -498,6 +498,18 @@
     return { heard: heard, wake: true, command: command, wakeOnly: !command, wakeWord: bestWord };
   }
 
+  // 호출어 대기가 켜져 있을 때의 반응. 확인창이 아니면 심판·점수반영이 있어야 한다.
+  function wakeGate(text, opts) {
+    opts = opts || {};
+    if (opts.confirming) return { act: 'confirm' };
+    var hit = takeWake(text);
+    if (!hit.wake && !opts.hot) return { act: 'silent' };
+    if (hit.wake && hit.wakeOnly) return { act: 'arm', heard: hit.heard };
+    var said = hit.wake ? (hit.command || '') : String(text || '').trim();
+    if (!said) return { act: 'arm', heard: hit.heard || '' };
+    return { act: 'speak', text: said };
+  }
+
   // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
   function judgeVoiceConfirm(text) {
     var compact = squash(norm(text));
@@ -507,7 +519,7 @@
     if (!compact) return null;
     if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
     if (/^(반영|적용)하지/.test(compact)) return 'no';
-    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요') return 'yes';
+    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요' || compact === '어' || compact === '해' || compact === '해줘') return 'yes';
     if (/^(어)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
     if (/^(응|네|예|그래|좋아)(요)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
     return null;
@@ -521,8 +533,22 @@
     var compact = squash(heard);
     if (!compact) return null;
     if (/승리|이겼|이김|점/.test(compact)) return null;
+    function countGe(src) {
+      var m = src.match(/(\d+)개/);
+      if (m) return parseInt(m[1], 10);
+      var words = ['열', '아홉', '여덟', '일곱', '여섯', '다섯', '하나', '둘', '셋', '넷', '한', '두', '세', '네', '영', '공'];
+      var map = { '영': 0, '공': 0, '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
+      for (var gi = 0; gi < words.length; gi++) {
+        if (src.indexOf(words[gi] + '개') >= 0) return map[words[gi]];
+      }
+      return null;
+    }
     var kind = null;
-    if (/광팔이죽음|광팔이죽어|광팔이죽었|광팔이/.test(compact)) kind = 'gpdead';
+    var gwangDeath = /광팔이죽음|광팔이죽어|광팔이죽었/.test(compact);
+    var gwangSell = !gwangDeath && !/광박/.test(compact) && (/광팔이/.test(compact) || (/광/.test(compact) && /개|팔/.test(compact)));
+    var gwangN = gwangSell ? countGe(compact) : null;
+    if (gwangDeath || (gwangSell && gwangN === 0)) kind = 'gpdead';
+    else if (gwangSell) kind = 'gwang';
     else if (/최종3뻑|최종삼뻑|최종세뻑/.test(compact)) kind = 'final3';
     else if (/3연뻑|삼연뻑|세연뻑|3뻑|삼뻑|세뻑/.test(compact)) kind = 'yeon3';
     else if (/2연뻑|이연뻑|두연뻑|연뻑/.test(compact)) kind = 'yeon2';
@@ -540,6 +566,11 @@
       .replace(/첫뻑|첫번째뻑/g, ' ')
       .replace(/벌금|멍청이/g, ' ')
       .replace(/죽음|죽어|죽었/g, ' ');
+    if (kind === 'gwang' || kind === 'gpdead') {
+      body = body.replace(/(?:열|아홉|여덟|일곱|여섯|다섯|하나|둘|셋|넷|한|두|세|네|영|공|\d+)개/g, ' ')
+        .replace(/팔아|팔았|팔고/g, ' ')
+        .replace(/광/g, ' ');
+    }
     var hits = findNames(body, names);
     var who = hits.length ? hits[0] : null;
     var count = 1;
@@ -557,10 +588,79 @@
       }
       if (!(count > 0)) count = 1;
     }
+    if (kind === 'gwang') count = gwangN === null ? 0 : gwangN;
     return { kind: kind, whoIndex: who ? who.idx : -1, whoName: who ? who.name : '', count: count, heard: heard };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand };
+  // 화면에 있는 버튼을 누르라는 말. 점수 문장이나 판 중 명령이 아니면 null.
+  function parseVoiceButton(text) {
+    var heard = norm(text);
+    var c = squash(heard).replace(/점수반영|심판아|심판님|심판요|심판/g, '');
+    if (!c) return null;
+    var stripped = c.replace(/(를|을)?(눌러줘|눌러주세요|눌러|해줘|해주세요)$/, '');
+    function hit(s) {
+      if (/^(계산하기|계산해|정산해|정산하기)$/.test(s)) return 'calc';
+      if (/^(다음판|판시작|판끝|점수넣기)$/.test(s)) return 'start';
+      if (/^다음$/.test(s)) return 'next';
+      if (/^(되돌리기|되돌려|방금것되돌리기|방금거되돌려)$/.test(s)) return 'undo';
+      return null;
+    }
+    var kind = hit(c) || hit(stripped);
+    if (!kind) return null;
+    return { kind: kind, heard: heard };
+  }
+
+  function uiNorm(s) {
+    return String(s || '').replace(/[^\uAC00-\uD7A3a-zA-Z0-9]/g, '');
+  }
+  function uiStrip(s) {
+    return s.replace(/(눌러줘|눌러주세요|눌러|해줘|해주세요|켜줘|꺼줘|선택해|체크해)$/, '')
+      .replace(/(켜|꺼|선택|체크|를|을|이|가|은|는|의)$/, '');
+  }
+  function uiNumber(spoken) {
+    var m = spoken.match(/(\d+)(?:점|번|개|회)/);
+    if (m) return { n: parseInt(m[1], 10), token: m[0] };
+    var words = ['열', '아홉', '여덟', '일곱', '여섯', '다섯', '하나', '둘', '셋', '넷', '한', '두', '세', '네'];
+    var map = { '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
+    for (var i = 0; i < words.length; i++) {
+      var token = words[i] + '(?:점|번|개|회)';
+      var re = new RegExp(words[i] + '(?:점|번|개|회)');
+      var mm = spoken.match(re);
+      if (mm) return { n: map[words[i]], token: mm[0] };
+    }
+    return null;
+  }
+  function uiScore(q, label) {
+    if (!q || !label) return 0;
+    if (q === label) return 100;
+    if (label.indexOf(q) === 0) return 90;
+    if (q.length >= 2 && label.indexOf(q) >= 0) return 80;
+    if (q.length >= 2 && label.length >= 2 && q.indexOf(label) >= 0) return 75;
+    if (q.length >= 2 && label.length >= 2 && editDist(q, label) <= 1) return 70;
+    return 0;
+  }
+  // 지금 보이는 조작의 글자와 맞춘다. controls: [{label, kind}]
+  function matchVoiceUi(text, controls) {
+    controls = controls || [];
+    var spoken = uiNorm(text);
+    var num = uiNumber(spoken);
+    var q = uiStrip(num ? spoken.replace(num.token, '') : spoken);
+    var pool = controls.map(function (c, i) { return { i: i, c: c, s: uiScore(q, uiNorm(c.label)) }; });
+    if (num) pool = pool.filter(function (x) { return x.c.kind === 'field'; });
+    pool = pool.filter(function (x) { return x.s >= 70; });
+    pool.sort(function (a, b) { return b.s - a.s; });
+    if (!pool.length) return { index: -1, value: num ? num.n : null, ambiguous: [] };
+    var top = pool[0].s;
+    var tied = pool.filter(function (x) { return x.s === top; });
+    if (tied.length > 1) {
+      var same = {};
+      tied.forEach(function (x) { same[uiNorm(x.c.label)] = 1; });
+      if (Object.keys(same).length > 1) return { index: -1, value: num ? num.n : null, ambiguous: tied.map(function (x) { return x.i; }) };
+    }
+    return { index: pool[0].i, value: num ? num.n : null, ambiguous: [] };
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

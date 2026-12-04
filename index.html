@@ -1532,7 +1532,7 @@ function RULES(){
 }
 
 function render(){
-  if (view !== 's3' && !(st && st.voiceItem)) voiceConfirmCleanup();
+  if (view !== 's3' && !(st && (st.voiceItem||st.voiceButton||st.voiceUi))) voiceConfirmCleanup();
   if (RO) return renderRO();
   try{ hBtns(); }catch(e){}
   var m=$('mult');
@@ -2055,7 +2055,8 @@ function voiceStart(){
   rec.onend=function(){ wakeBack(); };
   try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack(); }
 }
-var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null;
+var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null;
+var WAKE_FOLLOW_MS=8000;
 function wakeOn(){ try{ return localStorage.getItem(WAKE_KEY)==='1'; }catch(e){ return false; } }
 function wakeHtml(){
   var on=wakeOn();
@@ -2075,7 +2076,21 @@ function wakePause(){
   var rec=wakeRec; wakeRec=null;
   if(rec){ try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
 }
-function wakeStop(){ wakeHot=false; wakePause(); }
+function wakeClearFollow(){ wakeHot=false; clearTimeout(wakeHotTimer); wakeHotTimer=null; }
+function wakeArmFollow(){
+  wakeHot=true;
+  clearTimeout(wakeHotTimer);
+  wakeHotTimer=setTimeout(function(){
+    wakeHotTimer=null;
+    if(!wakeHot) return;
+    wakeHot=false;
+    if(st && st.voiceMiss && st.voiceMiss.length===1 && st.voiceMiss[0]==='들어요. 이어서 말해 주세요'){
+      st.voiceMiss=[]; st.voiceHeard='';
+      if(view) render();
+    }
+  }, WAKE_FOLLOW_MS);
+}
+function wakeStop(){ wakeClearFollow(); wakePause(); }
 function wakeBeep(){
   try{
     var Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx) return;
@@ -2121,6 +2136,94 @@ function wakeListen(){
   };
   try{ rec.start(); }catch(e){ if(wakeRec===rec) wakeRec=null; }
 }
+function voiceUiDanger(label, kind){
+  var s=String(label||'').replace(/[^\uAC00-\uD7A3a-zA-Z0-9]/g,'');
+  if(kind==='field'||kind==='check') return true;
+  return /새게임|되돌|계산|정산|반영|초기화|무효|만원|늘리기|줄이기/.test(s);
+}
+function voiceEls(){
+  var list=[];
+  function on(el){
+    if(!el||el.disabled) return false;
+    var r=el.getBoundingClientRect();
+    if(r.width<2||r.height<2) return false;
+    var cs=window.getComputedStyle(el);
+    return cs.visibility!=='hidden' && cs.display!=='none';
+  }
+  function push(el, label, kind){
+    label=String(label||'').replace(/\s+/g,' ').trim();
+    if(!label||label.length>48) return;
+    list.push({el:el, label:label, kind:kind, danger:voiceUiDanger(label, kind)});
+  }
+  [].forEach.call(document.querySelectorAll('button'), function(b){
+    if(!on(b)) return;
+    var kind=b.classList.contains('pick')?'chip':(b.classList.contains('nsm')||b.classList.contains('nsp')?'step':'button');
+    push(b, b.getAttribute('aria-label')||b.textContent, kind);
+  });
+  [].forEach.call(document.querySelectorAll('label.ck'), function(lb){
+    var inp=lb.querySelector('input');
+    if(!on(lb)&&!(inp&&on(inp))) return;
+    push(inp||lb, lb.textContent, 'check');
+  });
+  [].forEach.call(document.querySelectorAll('.numstep input'), function(inp){
+    if(!on(inp)) return;
+    var cap=inp.parentNode&&inp.parentNode.previousElementSibling;
+    push(inp, cap?cap.textContent:inp.id, 'field');
+  });
+  return list;
+}
+function voiceRunUi(c, value){
+  if(!c||!c.el) return;
+  if(c.kind==='field' && value!==null && value!==undefined){
+    c.el.value=value;
+    try{ c.el.dispatchEvent(new Event('input',{bubbles:true})); c.el.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){}
+    return;
+  }
+  try{ c.el.click(); }catch(e){}
+}
+function voiceFindUi(act){
+  var list=voiceEls(), found=null;
+  list.forEach(function(c){
+    if(found) return;
+    if(c.kind===act.kind && String(c.label).replace(/\s/g,'')===String(act.label).replace(/\s/g,'')) found=c;
+  });
+  return found;
+}
+function voiceTryUi(text){
+  if(!window.GostopVoice||!window.GostopVoice.matchVoiceUi) return false;
+  var list=voiceEls();
+  var m=window.GostopVoice.matchVoiceUi(text, list.map(function(c){ return {label:c.label, kind:c.kind}; }));
+  if(m.ambiguous&&m.ambiguous.length>1){
+    var msg='어느 쪽인가요? '+m.ambiguous.slice(0,3).map(function(i){ return list[i].label; }).join(', ');
+    st.voiceHeard=text; st.voiceApplied=[]; st.voiceMiss=[msg]; st.voiceAsk=false; st.voiceItem=false; st.voiceButton=false;
+    render(); voiceSpeak(msg);
+    return true;
+  }
+  if(!(m.index>=0)) return false;
+  var c=list[m.index];
+  if(c.danger){ voiceOfferUi(c, m.value, text); return true; }
+  voiceRunUi(c, m.value);
+  st.voiceHeard=text; st.voiceApplied=[c.label+' 했어요']; st.voiceMiss=[];
+  render(); voiceSpeak(String(c.label).replace(/\s/g,'').slice(0,12)+' 했어요');
+  return true;
+}
+function voiceOfferUi(c, value, text){
+  var short=String(c.label).replace(/\(.*\)/,'').replace(/[^\uAC00-\uD7A3a-zA-Z0-9 ]/g,'').trim();
+  var q=c.kind==='field'&&value!==null ? (short+' 칸을 '+value+'로 할까요?') : (c.kind==='check' ? (short+'을 체크할까요?') : (short+'를 누를까요?'));
+  st.voiceUi=true;
+  st.voiceUiAct={label:c.label, kind:c.kind, value:value, askText:q};
+  st.voiceAsk=true; st.voiceAskText=q; st.voiceConfirm=true; st.voiceConfirmNote='';
+  st.voiceHeard=text||''; st.voiceApplied=[]; st.voiceMiss=[];
+  voiceConfirmArmTimer();
+  render();
+  voiceSpeak(q);
+  voiceConfirmListen();
+}
+function voiceRunUiAct(act){
+  var c=voiceFindUi(act);
+  if(!c) return voiceItemSay('그 버튼이 지금은 없어요');
+  voiceRunUi(c, act.value);
+}
 function voiceMissHeard(text){
   var msg='못 알아들었어요: '+(text||'');
   st.voiceHeard=text||''; st.voiceApplied=[]; st.voiceMiss=[msg]; st.voiceAsk=false; st.voiceItem=false;
@@ -2128,25 +2231,17 @@ function voiceMissHeard(text){
 }
 function wakeHeard(text){
   if(!window.GostopVoice||!g||!text) return;
-  if(st&&st.voiceConfirm){ voiceConfirmHeard(text); return; }
-  var hit=window.GostopVoice.takeWake(text);
-  var names=(g.players||[]).map(function(p){ return p.name; });
-  var said=hit.wake?(hit.command||''):text;
-  if(!wakeHot && !hit.wake){
-    var bare=window.GostopVoice.parseVoiceCommand(text, names);
-    if(bare&&bare.kind){ voiceFromSpeech(text, true); return; }
-    voiceMissHeard(text);
-    return;
-  }
-  if(!wakeHot && hit.wakeOnly){
-    wakeHot=true; wakeBeep();
-    st.voiceHeard=hit.heard||text; st.voiceApplied=[]; st.voiceMiss=['들어요. 이어서 말해 주세요'];
+  var gate=window.GostopVoice.wakeGate(text, {confirming:!!(st&&st.voiceConfirm), hot:!!wakeHot});
+  if(gate.act==='confirm'){ voiceConfirmHeard(text); return; }
+  if(gate.act==='silent') return;
+  if(gate.act==='arm'){
+    wakeArmFollow(); wakeBeep();
+    st.voiceHeard=gate.heard||text; st.voiceApplied=[]; st.voiceMiss=['들어요. 이어서 말해 주세요'];
     render();
     return;
   }
-  wakeHot=false;
-  if(!said){ wakeHot=true; return; }
-  voiceFromSpeech(said, true);
+  wakeClearFollow();
+  voiceFromSpeech(gate.text, true, true);
 }
 var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
@@ -2183,7 +2278,9 @@ function geminiPrompt(text, names){
     '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n'+
     '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n'+
     '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, cheot, yeon2, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이는 commandCount에 횟수를 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n'+
-    '죽음=dead, 광팔이·광팔이죽음=gpdead, 첫뻑=cheot, 연뻑·2연뻑=yeon2, 3뻑·3연뻑=yeon3, 최종3뻑=final3, 벌금=fine, 멍청이=fool. 예: "벌금 2번 세번" → command fine, commandWho 2번, commandCount 3. "준석 죽음"·"준석이 죽음"·"준석님 죽음"은 dead, commandWho 준석. "1번 첫뻑"과 "첫뻑 1번"은 cheot. 앞에 붙은 심판·점수반영은 호출어라 무시하세요. 한·두·세·하나·둘·셋도 횟수입니다.\n말한 문장:\n'+text;
+    '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n'+
+    '첫뻑=cheot, 연뻑·2연뻑=yeon2, 3뻑·3연뻑=yeon3, 최종3뻑=final3, 벌금=fine, 멍청이=fool. 예: "벌금 2번 세번" → command fine, commandWho 2번, commandCount 3. "준석 죽음"·"준석이 죽음"·"준석님 죽음"은 dead, commandWho 준석.\n'+
+    '화면 버튼 말은 command에 calc(계산하기·계산해·정산해), next(다음), undo(되돌리기), start(판 시작·다음 판)를 넣으세요. 사람 이름은 비웁니다. 앞에 붙은 심판·점수반영은 호출어라 무시하세요.\n말한 문장:\n'+text;
 }
 function geminiParse(text, names, key){
   var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
@@ -2224,9 +2321,15 @@ function voiceUseParsed(text, parsed, note, asMiss){
       cmd={kind:parsed.itemKind, whoIndex:parsed.itemWho, count:parsed.itemCount>0?parsed.itemCount:1, heard:text};
     }
     if(cmd&&cmd.kind){ voiceOfferItem(cmd); return; }
+    var btn=window.GostopVoice.parseVoiceButton(text);
+    if(!btn && parsed && /^(calc|next|undo|start)$/.test(parsed.itemKind||'')) btn={kind:parsed.itemKind, heard:text};
+    if(btn&&btn.kind){ voiceOfferButton(btn); return; }
     var probe=window.GostopVoice.parseVoiceScore(text, names);
+    var handish=probe.winnerIndex>=0 || probe.seatWinner || (probe.deadIndexes&&probe.deadIndexes.length);
+    var uiCue=/선택|체크|눌러|해줘|전체화면|기록보기|새게임|계산|정산|되돌|다음/.test(String(text).replace(/\s/g,''));
+    if((uiCue || !handish) && voiceTryUi(text)) return;
     var empty=probe.winnerIndex<0 && probe.score===null && probe.go===null && !probe.pi && !probe.gwang && !probe.meong && !probe.gobak && !(probe.deadIndexes&&probe.deadIndexes.length) && probe.shake===null && probe.bomb===null && !probe.giveup;
-    if(empty){ voiceMissHeard(text); return; }
+    if(empty){ if(st.voiceFromWake || !wakeHot) voiceMissHeard(text); return; }
   }
   if(window.GostopVoice&&g&&text){
     var rule=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
@@ -2306,9 +2409,10 @@ function voiceUseParser(text, why){
   var parsed=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
   voiceUseParsed(parsed.heard||text, parsed, why, true);
 }
-function voiceFromSpeech(text, whole){
+function voiceFromSpeech(text, whole, fromWake){
   if(!g) return;
   st.voiceWhole=!!whole;
+  st.voiceFromWake=!!fromWake;
   var names=(g.players||[]).map(function(p){ return p.name; });
   var key=geminiKey();
   if(!navigator.onLine) return voiceUseParser(text,'오프라인이라 규칙으로 채웠어요');
@@ -2391,8 +2495,8 @@ function curRes(){
 }
 function voiceAskHtml(){
   if(!st||!st.voiceAsk) return '';
-  if(view!=='s3' && !st.voiceItem) return '';
-  var hint=st.voiceConfirm?'말로 반영해·응·네, 또는 아니·취소·다시. 버튼도 돼요.':(st.voiceConfirmNote||'버튼으로 정해 주세요');
+  if(view!=='s3' && !st.voiceItem && !st.voiceButton && !st.voiceUi) return '';
+  var hint=st.voiceConfirm?'말로 어·응·해, 또는 아니·취소. 버튼도 돼요.':(st.voiceConfirmNote||'버튼으로 정해 주세요');
   var title=st.voiceAskText||'이대로 점수를 반영할까요?';
   return '<div class="box" id="voiceconfirm"><h2 id="voiceask">'+esc(title)+'</h2><p id="voiceaskhint">'+esc(hint)+'</p>'+
     '<div class="row"><button type="button" class="b1" id="voiceyes" onclick="voiceConfirmYes()">반영</button><button type="button" class="b3" id="voiceno" onclick="voiceConfirmNo()">취소</button></div></div>';
@@ -2425,7 +2529,7 @@ function voiceConfirmTimeout(){
   st.voiceConfirmNote='말이 없어서 버튼으로 정해 주세요';
   confirmOnly=false;
   if(confirmRec){ var rec=confirmRec; confirmRec=null; try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
-  if(view==='s3' || (st&&st.voiceItem)) render();
+  if(view==='s3' || (st&&(st.voiceItem||st.voiceButton||st.voiceUi))) render();
 }
 function voiceConfirmListen(){
   if(wakeRec||confirmRec||!st||!st.voiceConfirm) return;
@@ -2459,7 +2563,7 @@ function voiceConfirmOpen(){
 }
 function voiceConfirmHeard(text){
   if(!st||!st.voiceConfirm||!window.GostopVoice) return;
-  if(view!=='s3' && !st.voiceItem) return;
+  if(view!=='s3' && !st.voiceItem && !st.voiceButton && !st.voiceUi) return;
   var j=window.GostopVoice.judgeVoiceConfirm(text);
   if(j==='yes') return voiceConfirmYes();
   if(j==='no') return voiceConfirmNo();
@@ -2475,21 +2579,35 @@ function voiceConfirmYes(){
     voiceItemRun(act);
     return;
   }
+  if(st&&st.voiceButton){
+    var b=st.voiceButtonAct;
+    st.voiceButton=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceButtonAct=null;
+    voiceConfirmCleanup();
+    voiceButtonRun(b);
+    return;
+  }
+  if(st&&st.voiceUi){
+    var u=st.voiceUiAct;
+    st.voiceUi=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceUiAct=null;
+    voiceConfirmCleanup();
+    voiceRunUiAct(u);
+    return;
+  }
   if(view!=='s3') return;
   if(st){ st.voiceAsk=false; st.voiceConfirm=false; }
   voiceConfirmCleanup();
   applyIt();
 }
 function voiceConfirmNo(){
-  var item=st&&st.voiceItem;
+  var item=st&&(st.voiceItem||st.voiceButton||st.voiceUi);
   if(st){
-    st.voiceAsk=false; st.voiceConfirm=false; st.voiceItem=false; st.voiceAskText=''; st.voiceItemAct=null;
+    st.voiceAsk=false; st.voiceConfirm=false; st.voiceItem=false; st.voiceButton=false; st.voiceUi=false; st.voiceAskText=''; st.voiceItemAct=null; st.voiceButtonAct=null; st.voiceUiAct=null;
     st.voiceMiss=[item?'적용하지 않았어요.':'적용하지 않았어요. 뒤로 가서 고치거나, 이대로 반영을 누르세요'];
   }
   voiceConfirmCleanup();
   render();
 }
-var VOICE_ITEM_NAME={dead:'죽음', gpdead:'광팔이 죽음', cheot:'첫뻑', yeon2:'2연뻑', yeon3:'3연뻑', final3:'최종3뻑', fine:'벌금', fool:'멍청이'};
+var VOICE_ITEM_NAME={dead:'죽음', gpdead:'광팔이 죽음', gwang:'광팔이', cheot:'첫뻑', yeon2:'2연뻑', yeon3:'3연뻑', final3:'최종3뻑', fine:'벌금', fool:'멍청이'};
 function voiceItemBlock(cmd){
   if(!cmd||!(cmd.whoIndex>=0)||!g.players[cmd.whoIndex]) return '누구인지 말해 주세요';
   var i=cmd.whoIndex, p=g.players[i];
@@ -2505,6 +2623,13 @@ function voiceItemBlock(cmd){
   if(cmd.kind==='fine'||cmd.kind==='fool'){
     if(!L.live(g,i)&&!g.admin) return p.name+' 님은 잔액이 0원이라 낼 수 없어요';
     if(!g.players.some(function(x,j){ return j!==i && L.live(g,j); })) return '받을 사람이 없어요';
+  }
+  if(cmd.kind==='gwang'){
+    if(!(cmd.count>0)) return '몇 개인지 말해 주세요';
+    if(g.gwangpal===false && !g.admin) return '설정에서 광팔이 규칙이 꺼져 있어요';
+    if(actList().length<4 && !g.admin) return '광팔이는 잔액 있는 사람이 4명 이상일 때만 할 수 있어요';
+    if(!L.live(g,i) && !g.admin) return p.name+' 님은 잔액이 0원이라 광을 팔 수 없어요. 먼저 충전해 주세요';
+    if(L.curSeon(g)===i && !g.admin) return p.name+' 님은 이번 판 선이에요. 선은 광팔이가 될 수 없어요';
   }
   if(cmd.kind==='gpdead' && actList().length<4 && g.gwangpal!==false && !g.admin) return '광팔이는 잔액 있는 사람이 4명 이상일 때만 할 수 있어요';
   if(cmd.kind==='dead' && (g.prevDead||{})[i] && !g.admin) return p.name+' 님은 직전 판에 죽었어요. 연속으로 죽을 수 없어요';
@@ -2547,6 +2672,18 @@ function voiceReachPk(i, target){
   }
   return {ok:false, msg:'없는 명령이에요'};
 }
+function voiceReachGw(i, n){
+  var cur=L.gwCount(g,i);
+  if(cur===n) return {ok:true, already:true};
+  var dir=cur<n?1:-1, steps=Math.abs(n-cur), capped=false, r={ok:true}, k;
+  for(k=0;k<steps;k++){
+    r=L.gwStep(g,i,dir);
+    if(!r.ok) return r;
+    if(r.capped) capped=true;
+  }
+  r.capped=capped;
+  return r;
+}
 function voiceItemRun(act){
   if(!act||!g) return;
   var block=voiceItemBlock(act);
@@ -2567,9 +2704,11 @@ function voiceItemRun(act){
     }
   } else if(act.kind==='fool'){
     for(var f=0;f<n;f++){ var fr=L.foolStep(g,i,1); if(!fr.ok){ r=fr; break; } }
-  } else r=voiceReachPk(i, act.kind);
+  } else if(act.kind==='gwang') r=voiceReachGw(i, n);
+  else r=voiceReachPk(i, act.kind);
   if(!r.ok) return voiceItemSay(r.msg||'적용할 수 없어요');
-  if(act.kind==='dead'||act.kind==='gpdead'){ try{ maybeShowEvent(); }catch(e){} }
+  if(r.already) return voiceItemSay(p.name+' 님은 이미 광 '+n+'개예요');
+  if(act.kind==='dead'||act.kind==='gpdead'||act.kind==='gwang'){ try{ maybeShowEvent(); }catch(e){} }
   st={pkMsg:(act.askText||'').replace(' 반영할까요?',' 반영했어요')|| (p.name+' 반영했어요')};
   render();
 }
@@ -2580,9 +2719,54 @@ function voiceOfferItem(cmd){
   if(block) return voiceItemSay(block);
   var nm=g.players[cmd.whoIndex].name;
   var title=VOICE_ITEM_NAME[cmd.kind]||cmd.kind;
-  var q=nm+' '+title+((cmd.kind==='fine'||cmd.kind==='fool')?' '+(cmd.count||1)+'회':'')+' 반영할까요?';
+  var tail=(cmd.kind==='fine'||cmd.kind==='fool')?' '+(cmd.count||1)+'회':(cmd.kind==='gwang'?' '+cmd.count+'개':'');
+  var q=nm+' '+title+tail+' 반영할까요?';
   st.voiceItem=true;
-  st.voiceItemAct={kind:cmd.kind, whoIndex:cmd.whoIndex, count:cmd.count||1, askText:q};
+  st.voiceItemAct={kind:cmd.kind, whoIndex:cmd.whoIndex, count:cmd.kind==='gwang'?cmd.count:(cmd.count||1), askText:q};
+  st.voiceAsk=true; st.voiceAskText=q; st.voiceConfirm=true; st.voiceConfirmNote='';
+  voiceConfirmArmTimer();
+  render();
+  voiceSpeak(q);
+  voiceConfirmListen();
+}
+var VOICE_BTN_ASK={calc:'계산하기를 누를까요?', next:'다음을 누를까요?', undo:'되돌리기를 누를까요?', start:'판 시작을 누를까요?'};
+function voiceButtonBlock(kind){
+  if(kind==='calc') return view==='s2'?'':'지금은 계산하기 버튼이 없어요';
+  if(kind==='next') return view==='s1'?'':'지금은 다음 버튼이 없어요';
+  if(kind==='start'){
+    if(view!=='main') return '지금은 판 시작 버튼이 없어요';
+    if(actList().length<2) return '잔액 있는 사람이 2명 이상이어야 해요';
+    return '';
+  }
+  if(kind==='undo'){
+    var header=document.getElementById('ubtn');
+    var headerOn=header && !header.disabled;
+    var pageOn=view==='main' && !!prev;
+    if(!headerOn && !pageOn) return '되돌릴 것이 없어요';
+    return '';
+  }
+  return '지금은 그 버튼이 없어요';
+}
+function voiceButtonRun(act){
+  if(!act) return;
+  var block=voiceButtonBlock(act.kind);
+  if(block) return voiceItemSay(block);
+  if(act.kind==='calc') return toS3();
+  if(act.kind==='next') return toS2();
+  if(act.kind==='start') return toS1();
+  if(act.kind==='undo'){
+    if(view==='main' && prev) return undo();
+    return hUndo();
+  }
+}
+function voiceOfferButton(btn){
+  if(!g||!btn) return;
+  st.voiceHeard=btn.heard||''; st.voiceApplied=[]; st.voiceMiss=[];
+  var block=voiceButtonBlock(btn.kind);
+  if(block) return voiceItemSay(block);
+  var q=VOICE_BTN_ASK[btn.kind]||'이 버튼을 누를까요?';
+  st.voiceButton=true;
+  st.voiceButtonAct={kind:btn.kind, askText:q};
   st.voiceAsk=true; st.voiceAskText=q; st.voiceConfirm=true; st.voiceConfirmNote='';
   voiceConfirmArmTimer();
   render();

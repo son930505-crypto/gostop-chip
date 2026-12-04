@@ -65,6 +65,35 @@ assert(V.parseVoiceScore(wakeName.command, names).winner === '철수' && V.parse
 assert(V.judgeVoiceConfirm('점수반영') === null, '호출어는 답이 아님');
 assert(V.judgeVoiceConfirm('1번 다섯 점') === null, '점수 말은 답이 아님');
 assert(V.judgeVoiceConfirm('어떻게') === null, '어 로 시작하는 다른 말');
+assert(V.judgeVoiceConfirm('어') === 'yes' && V.judgeVoiceConfirm('응') === 'yes' && V.judgeVoiceConfirm('해') === 'yes', '짧은 긍정');
+assert(V.parseVoiceButton('계산하기 눌러').kind === 'calc', '계산하기 눌러');
+assert(V.parseVoiceButton('계산하기 해줘').kind === 'calc' && V.parseVoiceButton('계산해').kind === 'calc' && V.parseVoiceButton('정산해').kind === 'calc', '계산 말');
+assert(V.parseVoiceButton('다음').kind === 'next', '다음');
+assert(V.parseVoiceButton('되돌리기').kind === 'undo', '되돌리기');
+assert(V.parseVoiceButton('판 시작').kind === 'start' && V.parseVoiceButton('다음 판').kind === 'start', '판 시작');
+assert(V.parseVoiceButton('준석 죽음') === null, '죽음은 버튼 아님');
+assert(V.parseVoiceCommand('계산하기 눌러', ['준석']) === null, '계산하기는 판 명령 아님');
+var ui = [
+  { label: '⛶ 전체화면', kind: 'button' },
+  { label: '기록보기', kind: 'button' },
+  { label: '새게임', kind: 'button' },
+  { label: '계산하기', kind: 'button' },
+  { label: '점수 (고 보너스 빼고)', kind: 'field' },
+  { label: '고 몇 번?', kind: 'field' },
+  { label: '피박', kind: 'check' },
+  { label: '준석', kind: 'chip' }
+];
+assert(V.matchVoiceUi('전체화면', ui).index === 0, '전체화면');
+assert(V.matchVoiceUi('기록 보기', ui).index === 1, '기록보기');
+var sc = V.matchVoiceUi('점수 5점', ui);
+assert(sc.index === 4 && sc.value === 5, '점수 칸 ' + JSON.stringify(sc));
+var gof = V.matchVoiceUi('고 두 번', ui);
+assert(gof.index === 5 && gof.value === 2, '고 칸 ' + JSON.stringify(gof));
+assert(V.matchVoiceUi('피박 체크', ui).index === 6, '피박');
+assert(V.matchVoiceUi('준석 선택', ui).index === 7, '준석');
+assert(V.matchVoiceUi('없는버튼', ui).index === -1, '없음');
+var amb = V.matchVoiceUi('보기', [{ label: '기록보기', kind: 'button' }, { label: '충전내역보기', kind: 'button' }]);
+assert(amb.index === -1 && amb.ambiguous.length === 2, '애매 ' + JSON.stringify(amb));
 assert(V.judgeVoiceConfirm('') === null, '빈 말');
 
 var gaja3 = V.parseVoiceScore('철수 삼가자 다섯 점', names);
@@ -116,6 +145,20 @@ var c7 = cmd('멍청이 3번 두번');
 assert(c7.kind === 'fool' && c7.whoIndex === 2 && c7.count === 2, '멍청이 ' + JSON.stringify(c7));
 var c8 = cmd('광팔이죽음 4번');
 assert(c8.kind === 'gpdead' && c8.whoIndex === 3, '광팔이죽음');
+var gw = cmd('준석 광팔이 3개', ['영희', '준석']);
+assert(gw.kind === 'gwang' && gw.whoIndex === 1 && gw.count === 3, '광팔이 3개 ' + JSON.stringify(gw));
+var gw2 = cmd('광팔이 준석 두개', ['영희', '준석']);
+assert(gw2.kind === 'gwang' && gw2.whoIndex === 1 && gw2.count === 2, '두개 ' + JSON.stringify(gw2));
+var gw3 = cmd('1번 광 세개 팔아', names4);
+assert(gw3.kind === 'gwang' && gw3.whoIndex === 0 && gw3.count === 3, '광 세개 팔아 ' + JSON.stringify(gw3));
+var gw4 = cmd('준석 광 2개', ['영희', '준석']);
+assert(gw4.kind === 'gwang' && gw4.whoIndex === 1 && gw4.count === 2, '광 2개');
+assert(cmd('준석 광팔이 네개', ['준석']).count === 4, '네개');
+assert(cmd('준석 광팔이 하나개', ['준석']).count === 1 || cmd('준석 광 한개', ['준석']).count === 1, '한개');
+assert(cmd('준석 광팔이죽음', ['준석']).kind === 'gpdead', '죽음은 0개');
+assert(cmd('준석 광팔이', ['준석']).kind === 'gwang' && cmd('준석 광팔이', ['준석']).count === 0, '개수 없음');
+var aiGw = V.aiJsonToVoice({ command: 'gwang', commandWho: '준석', commandCount: 3, winner: '', score: -1, go: -1 }, ['영희', '준석']);
+assert(aiGw.itemKind === 'gwang' && aiGw.itemWho === 1 && aiGw.itemCount === 3, 'AI 광 ' + JSON.stringify(aiGw));
 var c9 = cmd('2번 죽음');
 assert(c9.kind === 'dead' && c9.whoIndex === 1, '죽음');
 var c10 = cmd('벌금 철수 세번', ['철수', '영희']);
@@ -136,6 +179,14 @@ var simCmd = V.takeWake('심판아 준석이 죽음');
 assert(simCmd.wake && simCmd.command.indexOf('준석') >= 0, '심판 뒤 문장 ' + simCmd.command);
 assert(V.parseVoiceCommand(simCmd.command, jun).kind === 'dead' && V.parseVoiceCommand(simCmd.command, jun).whoIndex === 0, '심판 뒤 죽음');
 assert(V.takeWake('점수반영 1번 승리').wake && V.takeWake('점수반영 1번 승리').command.indexOf('1번') >= 0, '점수반영 유지');
+assert(V.wakeGate('준석 죽음').act === 'silent', '호출어 없으면 침묵');
+assert(V.wakeGate('계산하기 눌러').act === 'silent', '버튼도 호출어 없으면 침묵');
+var g1 = V.wakeGate('심판 준석 죽음');
+assert(g1.act === 'speak' && g1.text.indexOf('준석') >= 0 && g1.text.indexOf('죽음') >= 0, '같은 문장 ' + JSON.stringify(g1));
+assert(V.wakeGate('점수반영 1번 벌금 두번').act === 'speak', '점수반영도 같은 길');
+assert(V.wakeGate('심판').act === 'arm' && V.wakeGate('심판아').act === 'arm', '호출어만');
+assert(V.wakeGate('준석 죽음', { hot: true }).act === 'speak', '호출어 다음 말');
+assert(V.wakeGate('응', { confirming: true }).act === 'confirm', '확인창 대답은 호출어 없이');
 var aiItem = V.aiJsonToVoice({ command: 'fine', commandWho: '2번', commandCount: 3, winner: '', score: -1, go: -1 }, names4);
 assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount === 3, 'AI 벌금 ' + JSON.stringify(aiItem));
 
