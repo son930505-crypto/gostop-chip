@@ -63,6 +63,11 @@ button{font-size:22px;font-weight:700;border:0;border-radius:14px;padding:16px;w
 .box #keyinline a{color:#1d4e89}
 a.aichange{display:inline-block;margin-top:6px;font-size:15px;color:#9fd;text-decoration:underline}
 .box a.aichange{color:#1d4e89}
+#wakebox{margin:8px 0 4px}
+#wakebox label.ck{color:#fff;justify-content:center;font-size:18px}
+#wakestatus{text-align:center;font-size:16px;margin:2px 0 0;color:#f5c542;font-weight:800}
+#wakestatus.wakehot{color:#fff;background:#e63946;border-radius:10px;padding:8px}
+#wakenote{font-size:14px}
 .small{font-size:17px;padding:10px;margin-top:6px}
 .finerow{display:flex;gap:3px;margin-top:6px;align-items:center;justify-content:center}.finerow .flab{font-size:15px;font-weight:700;color:#7a2e2e;white-space:nowrap}.finerow button{margin:0;padding:6px 0;font-size:19px;width:30px;flex:none;background:#7a2e2e;color:#fff;border-radius:10px}.finerow .fn{min-width:22px;font-size:20px;font-weight:700;text-align:center}
 .gpcard{display:flex;align-items:center;justify-content:center;gap:4px;font-size:15px;font-weight:700;margin-top:6px;color:#333}.gpcard input{width:20px;height:20px}
@@ -1588,7 +1593,7 @@ function renderMain(){
       (hide?'':'<button type="button" class="gpdeadbtn'+(g.gpPick===i?' on':'')+'" onclick="gpDeadUI('+i+')">광팔이 죽음</button>')+
       (hide?'':'<div class="gpcard"><label><input type="checkbox" class="deadcardck" '+((g.deadPick||{})[i]?'checked':'')+(g.admin||(L.deadOk(g)&&!(g.prevDead||{})[i]&&((g.deadPick||{})[i]||!L.restFull(g,i)))?'':' disabled title="'+((g.prevDead||{})[i]?'직전 판에 죽어서 이번 판은 죽음 불가':'이미 쉬는 사람이 있어요 (한 판에 한 명, 나머지 3명은 무조건 참여)')+'"')+' onchange="toggleDeadCard('+i+')">죽음(쉼)'+(g.gpPick===i?' · 광팔이':'')+'</label></div>')+fineCnt(fc[i])+'</div>';
   });
-  h+='</div><p class="tapnote">카드 흰 바탕 빈 곳을 눌러도 죽음(쉼)이 켜지고 꺼져요 (버튼은 그대로)</p>'+orderNote()+micHtml('big')+voiceNoteHtml()+'<button class="b1 big" onclick="toS1()">판 끝! 점수 넣기</button>'+
+  h+='</div><p class="tapnote">카드 흰 바탕 빈 곳을 눌러도 죽음(쉼)이 켜지고 꺼져요 (버튼은 그대로)</p>'+orderNote()+wakeHtml()+micHtml('big')+voiceNoteHtml()+'<button class="b1 big" onclick="toS1()">판 끝! 점수 넣기</button>'+
    '<div class="row"><button class="b3 small" onclick="doVoid()">무효 (나가리·쇼당)</button><button class="b3 small" onclick="undo()">방금 것 되돌리기</button></div>'+
    '<div class="row"><button class="b3 small" onclick="view=\'fine\';render()">벌금 내역</button><button class="b3 small" onclick="view=\'pk\';st={};render()">뻑 내역</button><button class="b3 small" onclick="view=\'evh\';st={};render()">이벤트 내역</button></div>'+
    '<div class="row"><button class="b3 small" onclick="view=\'chg\';render()">충전 내역</button><button class="b3 small" onclick="view=\'log\';render()">기록 보기</button><button class="b3 small" onclick="view=\'set\';render()">설정</button></div>'+
@@ -2018,13 +2023,101 @@ function voiceNoteHtml(){
 function voiceStart(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.GostopVoice){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); return; }
+  wakePause();
   var rec=new SR();
   rec.lang='ko-KR';
   rec.interimResults=false;
   rec.continuous=false;
   rec.onresult=function(ev){ var text=''; try{ text=ev.results[0][0].transcript; }catch(e){} voiceFromSpeech(text); };
-  rec.onerror=function(){ st.voiceMiss=['음성을 알아듣지 못했어요']; render(); };
-  try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); }
+  function wakeBack(){ if(wakeOn()&&!document.hidden&&!RO) wakeListen(); }
+  rec.onerror=function(){ st.voiceMiss=['음성을 알아듣지 못했어요']; render(); wakeBack(); };
+  rec.onend=function(){ wakeBack(); };
+  try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack(); }
+}
+var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null;
+function wakeOn(){ try{ return localStorage.getItem(WAKE_KEY)==='1'; }catch(e){ return false; } }
+function wakeHtml(){
+  var on=wakeOn();
+  var status=!on?'호출어 대기 꺼짐':(wakeHot?'들어요. 이어서 점수를 말해 주세요':'점수반영이라고 부르면 들어요');
+  return '<div id="wakebox"><label class="ck" id="wakelabel"><input type="checkbox" id="waketoggle" '+(on?'checked':'')+' onchange="setWake(this.checked)">호출어 대기</label>'+
+    '<p id="wakestatus"'+(wakeHot?' class="wakehot"':'')+'>'+status+'</p>'+
+    '<p class="note" id="wakenote">화면이 켜져 있고 이 페이지가 열려 있을 때만 들어요.</p></div>';
+}
+function setWake(on){
+  try{ localStorage.setItem(WAKE_KEY, on?'1':'0'); }catch(e){}
+  if(on) wakeListen(); else wakeStop();
+  render();
+}
+function wakePause(){
+  wakeGen++;
+  clearTimeout(wakeRestart);
+  var rec=wakeRec; wakeRec=null;
+  if(rec){ try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
+}
+function wakeStop(){ wakeHot=false; wakePause(); }
+function wakeBeep(){
+  try{
+    var Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx) return;
+    var ctx=wakeBeep.ctx||(wakeBeep.ctx=new Ctx());
+    var o=ctx.createOscillator(), gn=ctx.createGain();
+    o.frequency.value=880; o.connect(gn); gn.connect(ctx.destination);
+    gn.gain.setValueAtTime(0.12, ctx.currentTime);
+    gn.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime+0.16);
+    o.start(); o.stop(ctx.currentTime+0.17);
+  }catch(e){}
+}
+function wakeListen(){
+  if(wakeRec||!wakeOn()||document.hidden||RO) return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR||!window.GostopVoice) return;
+  var gen=wakeGen, rec=new SR();
+  wakeRec=rec;
+  rec.lang='ko-KR';
+  rec.continuous=true;
+  rec.interimResults=false;
+  rec.onresult=function(ev){
+    var i=ev.resultIndex||0;
+    for(;i<ev.results.length;i++){
+      if(!ev.results[i].isFinal) continue;
+      var text=''; try{ text=ev.results[i][0].transcript; }catch(e){}
+      wakeHeard(text);
+    }
+  };
+  rec.onerror=function(ev){
+    var err=ev&&ev.error;
+    if(err==='not-allowed'||err==='service-not-allowed'){
+      if(wakeRec===rec) wakeRec=null;
+      wakeGen++;
+      st.voiceMiss=['마이크 권한이 없어 호출어를 못 들어요'];
+      render();
+    }
+  };
+  rec.onend=function(){
+    if(wakeRec===rec) wakeRec=null;
+    if(gen!==wakeGen||!wakeOn()||document.hidden||RO) return;
+    clearTimeout(wakeRestart);
+    wakeRestart=setTimeout(function(){ if(gen===wakeGen) wakeListen(); }, 400);
+  };
+  try{ rec.start(); }catch(e){ if(wakeRec===rec) wakeRec=null; }
+}
+function wakeHeard(text){
+  if(!window.GostopVoice||!g||!text) return;
+  var hit=window.GostopVoice.takeWake(text);
+  if(!wakeHot){
+    if(!hit.wake) return;
+    if(hit.wakeOnly){
+      wakeHot=true; wakeBeep();
+      st.voiceHeard=hit.heard||text; st.voiceApplied=[]; st.voiceMiss=['들어요. 이어서 말해 주세요'];
+      render();
+      return;
+    }
+    voiceFromSpeech(hit.command, true);
+    return;
+  }
+  wakeHot=false;
+  var cmd=hit.wake?(hit.command||''):String(text||'').trim();
+  if(!cmd){ wakeHot=true; return; }
+  voiceFromSpeech(cmd, true);
 }
 var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
@@ -2054,10 +2147,13 @@ function geminiParse(text, names, key){
   });
 }
 function voiceUseParsed(text, parsed, note, asMiss){
+  var whole=!!(st&&st.voiceWhole);
   st.voiceHeard=text;
   st.voiceApplied=(parsed.applied||[]).slice();
   st.voiceMiss=(parsed.missed||[]).slice();
+  st.voiceWhole=false;
   if(note){ if(asMiss) st.voiceMiss.unshift(note); else st.voiceApplied.unshift(note); }
+  if(whole){ voiceOpenHand(parsed); return; }
   if(view==='s2'){ applyVoiceOnS2(parsed); render(); return; }
   if(view==='main'){ voiceOpenHand(parsed); return; }
   if(parsed.winnerIndex>=0) st.w=parsed.winnerIndex;
@@ -2108,8 +2204,9 @@ function voiceUseParser(text, why){
   var parsed=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
   voiceUseParsed(parsed.heard||text, parsed, why, true);
 }
-function voiceFromSpeech(text){
+function voiceFromSpeech(text, whole){
   if(!g) return;
+  st.voiceWhole=!!whole;
   var names=(g.players||[]).map(function(p){ return p.name; });
   var key=geminiKey();
   if(!navigator.onLine) return voiceUseParser(text,'오프라인이라 규칙으로 채웠어요');
@@ -2391,7 +2488,13 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
+document.addEventListener('visibilitychange', function(){
+  if(RO) return;
+  if(document.hidden) wakePause();
+  else if(wakeOn()) wakeListen();
+});
 boot();
+if(!RO && wakeOn()) wakeListen();
 </script>
 </body>
 </html>

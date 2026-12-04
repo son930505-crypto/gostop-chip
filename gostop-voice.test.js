@@ -43,4 +43,17 @@ assert(V.matchPlayer('첫번째', ['철수', '영희']).index === 0, '첫번째'
 assert(V.matchPlayer('이번', ['철수', '영희']).index === 1, '이번은 2번');
 assert(V.parseVoiceScore('다섯 점 이고', names).winnerIndex < 0, '이고는 자리가 아님');
 
+var wake = V.takeWake('점수반영, 1번이 이고 피박 다섯 점');
+assert(wake.wake && !wake.wakeOnly, '호출어와 문장 ' + JSON.stringify(wake));
+var wakeHand = V.parseVoiceScore(wake.command, ['철수', '영희']);
+assert(wakeHand.winnerIndex === 0 && wakeHand.go === 2 && wakeHand.pi && wakeHand.score === 5, '호출어 뒤 판 ' + JSON.stringify(wakeHand));
+var wakeSp = V.takeWake('점수 반영');
+assert(wakeSp.wake && wakeSp.wakeOnly && wakeSp.command === '', '띄어쓴 호출어만 ' + JSON.stringify(wakeSp));
+var wakeOnly = V.takeWake('점수반영');
+assert(wakeOnly.wake && wakeOnly.wakeOnly, '붙여쓴 호출어만');
+assert(!V.takeWake('1번 승리 다섯 점').wake, '호출어 없는 문장');
+var wakeName = V.takeWake('점수 반영 철수 승리 5점');
+assert(wakeName.wake && wakeName.command.indexOf('철수') === 0, '호출어 뒤 이름 ' + wakeName.command);
+assert(V.parseVoiceScore(wakeName.command, names).winner === '철수' && V.parseVoiceScore(wakeName.command, names).score === 5, '호출어 뒤 점수');
+
 console.log('ok gostop-voice');

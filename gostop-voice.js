@@ -379,7 +379,26 @@
     return out;
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber };
+  // '점수반영' / '점수 반영'. 호출어만 있으면 command가 비고, 뒤에 말이 있으면 그 문장만 남긴다.
+  function takeWake(text) {
+    var heard = norm(text);
+    if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false };
+    var compact = '';
+    var map = [];
+    for (var i = 0; i < heard.length; i++) {
+      if (heard.charAt(i) === ' ') continue;
+      map[compact.length] = i;
+      compact += heard.charAt(i);
+    }
+    var at = compact.indexOf('점수반영');
+    if (at < 0) return { heard: heard, wake: false, command: '', wakeOnly: false };
+    var end = at + '점수반영'.length;
+    var heardEnd = (map[end - 1] || 0) + 1;
+    var command = heard.slice(heardEnd).replace(/^[\s]+/, '').trim();
+    return { heard: heard, wake: true, command: command, wakeOnly: !command };
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
