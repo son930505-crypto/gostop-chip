@@ -147,6 +147,9 @@
     coverWord('가자박');
     coverWord('고박');
     compact.replace(/\d+점|\d+가자|\d+고/g, function (m, off) { cover(off, off + m.length); return m; });
+    var countWord = '한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열|\\d+';
+    compact.replace(new RegExp('폭탄(?:을)?(?:' + countWord + ')번', 'g'), function (m, off) { cover(off, off + m.length); return m; });
+    compact.replace(new RegExp('(?:흔들기?(?:를)?|흔듦(?:을)?)(?:' + countWord + ')번', 'g'), function (m, off) { cover(off, off + m.length); return m; });
     var at = 0;
     while ((at = compact.indexOf('점', at)) >= 0) {
       for (var len = Math.min(6, at); len >= 1; len--) {
@@ -703,6 +706,7 @@
       '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n' +
       '패자가 여러 명이면 losers 배열에 사람마다 넣으세요. who는 이름이나 N번, pi 피박, gwang 광박, meong 멍박(멍텔), gobak 고박(가자박). 예: "세훈 5점 2가자 준석 피박 수현 피박광박" → winner 세훈, score 5, go 2, losers [{who:"준석",pi:true},{who:"수현",pi:true,gwang:true}]. 2가자·두가자·이가자=go 2, 한가자·일가자=go 1, 삼가자=go 3. 어순이 바뀌어도 점수·고 옆의 박 없는 사람이 승자고, 박 바로 옆 사람이 그 박을 당합니다. 일부만 말해도 있는 항목만 채우세요. 참가자에 없는 이름이나 누구인지 모르면 unknown에 넣고 losers에는 넣지 마세요.\n' +
       '이름과 점수가 붙어도 됩니다. "미경4점", "미경사점" → winner 미경, score 4. 박이 하나이고 그 앞에 이름이 여러 명이면 그 이름 모두입니다. "미경4점 준석 세훈 피박", "준석이랑 세훈 피박", "준석 세훈 둘다 피박" → 준석과 세훈 둘 다 pi. 미경·준석·세훈·수현은 참가자 이름 그대로 맞추세요.\n' +
+      '폭탄은 bomb, 흔들기·흔듦은 shake입니다. 서로 바꾸지 마세요. "세훈 3점 폭탄" → winner 세훈, score 3, bomb 1. "폭탄 2번"·"폭탄 두번" → bomb 2. "흔들기 두 번" → shake 2. 횟수 앞의 N번은 사람 번호가 아닙니다.\n' +
       '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, gwang, cheot, yeon2, yeon3, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이·광 개수는 commandCount에 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n' +
       '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n' +
       '정해진 문장이 아니어도 뜻을 기존 동작으로 옮겨. "쉬게 해줘"·"이번 판 빠져"는 dead, "벌금 물려"는 fine, "광 세 장"은 gwang count 3, "첫 뻑"은 cheot, "두 번 연속 뻑"은 yeon2, "세 번 연속 뻑"은 yeon3, "마지막 세 뻑"은 final3, "멍청이"는 fool.\n' +
@@ -770,13 +774,15 @@
     if (geminiResult && geminiResult.ok) {
       var parsed = aiJsonToVoice(geminiResult.json, names);
       var act = actionFromAi(parsed, controls);
-      if (act && act.type === 'hand' && !(parsed.baks && parsed.baks.length)) {
+      if (act && act.type === 'hand') {
         var ruleHand = parseVoiceScore(text, names);
-        if (ruleHand.baks && ruleHand.baks.length) {
+        if (!(parsed.baks && parsed.baks.length) && ruleHand.baks && ruleHand.baks.length) {
           parsed.baks = ruleHand.baks;
           parsed.bakWho = ruleHand.bakWho;
           ['pi', 'gwang', 'meong', 'gobak'].forEach(function (k) { if (ruleHand[k]) parsed[k] = true; });
         }
+        if (parsed.shake === null && ruleHand.shake !== null) parsed.shake = ruleHand.shake;
+        if (parsed.bomb === null && ruleHand.bomb !== null) parsed.bomb = ruleHand.bomb;
       }
       if (act) return { source: 'ai', action: act };
     }

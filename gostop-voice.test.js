@@ -230,6 +230,14 @@ function liveBak(p, name) {
   assert(p.missed.join('|').indexOf('없는 이름') < 0, '없는 이름 아님 ' + s + ' ' + p.missed.join('|'));
 });
 assert(V.matchPlayer('미경', live).index === 0 && V.parseVoiceScore('미경4점', live).winner === '미경', '미경 매칭');
+var bomb1 = V.parseVoiceScore('세훈 3점 폭탄', ['세훈', '준석', '미경']);
+assert(bomb1.winner === '세훈' && bomb1.score === 3 && bomb1.bomb === 1 && bomb1.shake === null, '폭탄 한 번 ' + JSON.stringify(bomb1));
+['세훈 3점 폭탄 2번', '세훈 3점 폭탄 두번', '세훈 3점 폭탄 두 번'].forEach(function (s) {
+  var p = V.parseVoiceScore(s, ['세훈', '준석', '미경']);
+  assert(p.winner === '세훈' && p.score === 3 && p.bomb === 2 && p.shake === null, '폭탄 횟수 ' + s + ' ' + JSON.stringify(p));
+});
+var aiBomb = V.commandDecision('세훈 3점 폭탄', ['세훈', '준석', '미경'], [], { ok: true, json: { winner: '세훈', score: 3, go: -1, shake: -1, bomb: -1 } });
+assert(aiBomb.source === 'ai' && aiBomb.action.parsed.bomb === 1 && aiBomb.action.parsed.winner === '세훈', 'AI가 폭탄을 비우면 규칙');
 assert(V.commandPrompt('미경4점 준석 세훈 피박', live, []).indexOf('미경4점') >= 0, '프롬프트에 붙은 점수');
 var aiLos = V.aiJsonToVoice({ winner: '세훈', score: 5, go: 2, losers: [{ who: '준석', pi: true }, { who: '수현', pi: true, gwang: true }] }, handN);
 assert(aiLos.winnerIndex === 0 && aiLos.score === 5 && aiLos.go === 2 && aiLos.baks.length === 2 && aiLos.baks[1].gwang, 'AI 패자 배열');
