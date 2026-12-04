@@ -283,6 +283,31 @@ var bothBak = V.suhyeonSay({
 assert(bothBak === '수현 총5점으로 준석 광박, 세훈 광박으로. 총 +40,000원입니다.', '광박 둘 ' + bothBak);
 var members = ['수현', '준석', '세훈', '미경'];
 assert(V.parseVoiceScore('수연 3점 세운 피박', members).winner === '수현', '수연→수현');
+function memberBak(p, name) {
+  var i = members.indexOf(name);
+  var row = null;
+  (p.baks || []).forEach(function (b) { if (b.idx === i) row = b; });
+  return row;
+}
+['미경 3점승 세훈 피박', '미경 삼점승 세훈 피박', '미경 3점 승리 세훈 피박', '미경 3점으로 승 세훈 피박', '미경 3점승세훈 피박', '미경 3점승세운 피박', '미경 3점 승세훈 피박'].forEach(function (s) {
+  var p = V.parseVoiceScore(s, members);
+  var b = memberBak(p, '세훈');
+  assert(p.winner === '미경' && p.score === 3 && b && b.pi && !b.gwang && !p.missed.length, '점승 ' + s + ' ' + JSON.stringify({ w: p.winner, score: p.score, b: b, missed: p.missed }));
+});
+['피바', '피빡', '피 박', '피박이'].forEach(function (w) {
+  var p = V.parseVoiceScore('미경 3점승 세훈 ' + w, members);
+  var b = memberBak(p, '세훈');
+  assert(p.winner === '미경' && p.score === 3 && b && b.pi && !b.gwang && !p.missed.length, '피박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
+});
+['광바', '광빡'].forEach(function (w) {
+  var p = V.parseVoiceScore('미경 3점승 세훈 ' + w, members);
+  var b = memberBak(p, '세훈');
+  assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
+});
+var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
+assert(page.indexOf('gostop-voice.js?v=20261204a') >= 0 && page.indexOf('name="gostop-build" content="20261204a"') >= 0, '음성 스크립트 버전');
+assert(page.indexOf('no-cache, no-store, must-revalidate') >= 0 && page.indexOf('function checkAppBuild') >= 0, '캐시 확인');
+assert(page.indexOf("view==='s1'||view==='s2'||view==='s3'") >= 0 && page.indexOf("localStorage.setItem(KEY") >= 0, '점수 입력 중 새로고침 금지, 게임은 저장');
 assert(V.matchPlayer('세운', members).index === 2 && V.matchPlayer('세후', members).index === 2, '세운·세후→세훈');
 assert(V.matchPlayer('수헌', members).index === 0 && V.matchPlayer('준섭', members).index === 1 && V.matchPlayer('미경이', members).index === 3, '비슷한 발음');
 assert(V.commandPrompt('수연 3점', members, []).indexOf('수연·수헌·수현이=수현') >= 0, '프롬프트 별칭');
