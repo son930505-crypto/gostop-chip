@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="gostop-build" content="20261204a">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -1360,7 +1364,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js"></script>
+<script src="gostop-voice.js?v=20261204a"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -3250,11 +3254,35 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
+var APP_BUILD='20261204a';
+function freshHold(){
+  if(RO) return true;
+  if(view==='s1'||view==='s2'||view==='s3') return true;
+  if(st&&(st.voiceConfirm||st.voiceAsk||st.voiceItem||st.voiceButton)) return true;
+  var ae=document.activeElement;
+  if(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.isContentEditable)) return true;
+  return false;
+}
+var buildChecking=false;
+function checkAppBuild(){
+  if(buildChecking||freshHold()) return;
+  buildChecking=true;
+  var url='index.html?vcheck='+Date.now();
+  fetch(url,{cache:'no-store'}).then(function(r){ return r.text(); }).then(function(html){
+    var m=String(html||'').match(/gostop-voice\.js\?v=([A-Za-z0-9._-]+)/);
+    if(!m||!m[1]||m[1]===APP_BUILD||freshHold()) return;
+    try{ if(sessionStorage.getItem('gostop_build_try')===m[1]) return; sessionStorage.setItem('gostop_build_try', m[1]); }catch(e){}
+    var u=new URL(location.href);
+    u.searchParams.set('app', m[1]);
+    location.replace(u.href);
+  }).catch(function(){}).then(function(){ buildChecking=false; });
+}
 document.addEventListener('visibilitychange', function(){
   if(RO) return;
   if(document.hidden) wakePause();
-  else if(wakeOn()) wakeListen();
+  else { if(wakeOn()) wakeListen(); checkAppBuild(); }
 });
+setTimeout(checkAppBuild, 600);
 boot();
 if(!RO && wakeOn()) wakeListen();
 </script>
