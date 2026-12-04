@@ -2004,21 +2004,70 @@ function voiceStart(){
   rec.lang='ko-KR';
   rec.interimResults=false;
   rec.continuous=false;
-  rec.onresult=function(ev){ var text=''; try{ text=ev.results[0][0].transcript; }catch(e){} voiceApplyText(text); };
+  rec.onresult=function(ev){ var text=''; try{ text=ev.results[0][0].transcript; }catch(e){} voiceFromSpeech(text); };
   rec.onerror=function(){ st.voiceMiss=['음성을 알아듣지 못했어요']; render(); };
   try{ rec.start(); }catch(e){ st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); }
 }
-function voiceApplyText(text){
-  if(!window.GostopVoice||!g) return;
-  var parsed=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
-  st.voiceHeard=parsed.heard;
-  st.voiceApplied=parsed.applied.slice();
-  st.voiceMiss=parsed.missed.slice();
+var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
+function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
+function geminiSchema(){
+  var S=function(t){ return {type:t}; };
+  return {type:'object', properties:{
+    winner:S('string'), score:S('integer'), go:S('integer'), shake:S('integer'), bomb:S('integer'),
+    giveup:S('boolean'), pi:S('boolean'), gwang:S('boolean'), meong:S('boolean'), gobak:S('boolean'),
+    piWho:S('string'), gwangWho:S('string'), meongWho:S('string'), gobakWho:S('string'),
+    unknown:{type:'array', items:S('string')}
+  }};
+}
+function geminiPrompt(text, names){
+  return '고스톱 판 입력을 JSON으로만 해석해. 참가자: '+names.join(', ')+'.\n'+
+    '항목은 이 페이지에 있는 것만: winner(승자, 참가자 이름 또는 빈 문자열), score(점수, 없으면 -1), go(고 횟수, 없으면 -1), shake(흔들기 횟수, 없으면 -1), bomb(폭탄 횟수, 없으면 -1), giveup(총통 포기), pi(피박), gwang(광박), meong(멍박), gobak(고박), piWho/gwangWho/meongWho/gobakWho(그 박을 당한 참가자, 없으면 빈 문자열), unknown(알아듣지 못한 말 배열).\n'+
+    '자유로운 말투도 이해해. 예: "철수가 이고하고 피박 씌워서 다섯 점 났어" → winner 철수, go 2, pi true, score 5.\n말한 문장:\n'+text;
+}
+function geminiParse(text, names, key){
+  var url='https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key);
+  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    contents:[{role:'user',parts:[{text:geminiPrompt(text,names)}]}],
+    generationConfig:{responseMimeType:'application/json',responseSchema:geminiSchema()}
+  })}).then(function(r){ if(!r.ok) throw new Error('gemini'); return r.json(); }).then(function(data){
+    var t=data.candidates[0].content.parts[0].text;
+    return JSON.parse(t);
+  });
+}
+function voiceUseParsed(text, parsed, note, asMiss){
+  st.voiceHeard=text;
+  st.voiceApplied=(parsed.applied||[]).slice();
+  st.voiceMiss=(parsed.missed||[]).slice();
+  if(note){ if(asMiss) st.voiceMiss.unshift(note); else st.voiceApplied.unshift(note); }
   if(view==='s2'){ applyVoiceOnS2(parsed); render(); return; }
   if(parsed.winnerIndex>=0) st.w=parsed.winnerIndex;
   st.voiceDraft=parsed;
   render();
 }
+function voiceUseParser(text, why){
+  if(!window.GostopVoice||!g) return;
+  var parsed=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
+  voiceUseParsed(parsed.heard||text, parsed, why, true);
+}
+function voiceFromSpeech(text){
+  if(!g) return;
+  var names=(g.players||[]).map(function(p){ return p.name; });
+  var key=geminiKey();
+  if(!navigator.onLine) return voiceUseParser(text,'오프라인이라 규칙으로 채웠어요');
+  if(!key) return voiceUseParser(text,'키가 없어 규칙으로 채웠어요');
+  st.voiceHeard=text; st.voiceApplied=[]; st.voiceMiss=['AI가 문장을 읽고 있어요']; render();
+  geminiParse(text, names, key).then(function(json){
+    var parsed=window.GostopVoice.aiJsonToVoice(json, names);
+    voiceUseParsed(text, parsed, 'AI로 채웠어요', false);
+  }).catch(function(){ voiceUseParser(text,'AI 호출에 실패해 규칙으로 채웠어요'); });
+}
+function voiceApplyText(text){ voiceFromSpeech(text); }
+function saveGeminiKey(){
+  var el=$('gkey'), v=el?(el.value||'').trim():'';
+  try{ if(v) localStorage.setItem(GEMINI_KEY,v); else localStorage.removeItem(GEMINI_KEY); }catch(e){}
+  render();
+}
+function clearGeminiKey(){ try{ localStorage.removeItem(GEMINI_KEY); }catch(e){} var el=$('gkey'); if(el) el.value=''; render(); }
 function applyVoiceOnS2(parsed){
   var play=[st.w].concat(Object.keys(st.lo||{}).map(Number));
   if(parsed.winnerIndex>=0&&play.indexOf(parsed.winnerIndex)>=0&&parsed.winnerIndex!==st.w){
@@ -2176,6 +2225,12 @@ function renderSet(){
    '<p>멍청이 1회 금액 (받는 사람 1명당 원)</p><input type="number" id="sfo" value="'+L.foolAmtOf(g)+'">'+
    '<p style="font-size:16px;color:#555">뻑 값 낼 사람: 이번 판에 친 사람만 (광팔이·죽은 사람은 쉬는 사람이라 안 냄)</p>'+
    '<p style="font-size:16px;color:#555">광값 낼 사람: 광팔이와 선을 뺀 나머지 (2·3번째 주자, 죽은 사람 제외)</p>'+
+   '<h2 id="aikeyh">음성 입력 (AI)</h2>'+
+   '<p>Gemini API 키. <a id="geminilink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">키 받는 곳</a></p>'+
+   '<p class="note" id="keylocal">키는 이 기기에만 저장돼요.</p>'+
+   '<input id="gkey" type="password" autocomplete="off" placeholder="API 키" value="'+esc(geminiKey())+'">'+
+   '<div class="row"><button type="button" class="b2" id="keysave" onclick="saveGeminiKey()">키 저장</button><button type="button" class="b3" id="keydel" onclick="clearGeminiKey()">키 삭제</button></div>'+
+   (geminiKey()?'<p id="keyon">이 기기에 키가 저장되어 있어요.</p>':'<p id="keyoff">키가 없으면 말한 문장은 규칙으로 채워요.</p>')+
    '<button class="b2" onclick="saveSet()">저장</button>'+
    '<button class="b3" onclick="st.hid=0;view=\'hist\';render()">지난 정산 기록 보기</button>'+
    '<button class="b1" onclick="resetAll()">전체 초기화 (새 게임)</button>'+
