@@ -1974,13 +1974,20 @@ function toCT(pw){
 function toS2(){
   var losers=checkS1(); if(!losers) return;
   var cont=!!st.voiceCont; st.voiceCont=false; st.voiceGate='';
+  var draft=st.voiceDraft; if(draft) delete st.voiceDraft;
+  var voicedScore=!!(draft&&draft.score!==null&&draft.score!==undefined);
   st.ct=false; st.ppw=false; st.pnw=false;
-  st.score=st.score||3; st.go=st.go||0; st.shake=st.shake||0; st.bomb=st.bomb||0; st.giveup=!!st.giveup; st.lo={};
+  st.score=voicedScore?draft.score:(st.score||3); st.go=st.go||0; st.shake=st.shake||0; st.bomb=st.bomb||0; st.giveup=!!st.giveup; st.lo={};
+  if(draft&&!voicedScore) st.score='';
   losers.forEach(function(i){ st.lo[i]={pi:false,gwang:false,meong:false,gobak:false}; });
-  if (st.voiceDraft){ var draft=st.voiceDraft; delete st.voiceDraft; applyVoiceOnS2(draft); }
+  if (draft) applyVoiceOnS2(draft);
   view='s2'; render();
   if(!cont) return;
-  if(!(st.score>=3) && !g.admin){ st.voiceMiss=(st.voiceMiss||[]).concat(['점수를 못 알아들었어요']); render(); return; }
+  var ask=voiceNameAsk(st.voiceMiss);
+  if(ask){ render(); voiceSpeak(ask); return; }
+  var gbs=Object.keys(st.lo).filter(function(i){ return st.lo[i].gobak; });
+  if(gbs.length>1){ st.voiceMiss=(st.voiceMiss||[]).concat(['고박은 한 명만 고를 수 있어요']); render(); voiceSpeak('고박은 한 명만 고를 수 있어요'); return; }
+  if(!(st.score>=3) && !g.admin){ st.voiceMiss=(st.voiceMiss||[]).concat(['점수를 못 알아들었어요']); render(); voiceSpeak('점수를 말해 주세요'); return; }
   toS3(); if(view==='s3') voiceConfirmOpen();
 }
 // 숫자칸 + -/+ 버튼: 버튼으로 1씩 올리고 내림(최소·최대 지킴), 직접 입력도 그대로 됨(칸을 벗어나면 범위 안으로 맞춤)
@@ -2253,6 +2260,7 @@ function geminiSchema(){
     dead:S('STRING'),
     command:S('STRING'), commandWho:S('STRING'), commandCount:S('INTEGER'),
     uiLabel:S('STRING'), uiValue:S('INTEGER'),
+    losers:{type:'ARRAY', items:{type:'OBJECT', properties:{who:S('STRING'), pi:S('BOOLEAN'), gwang:S('BOOLEAN'), meong:S('BOOLEAN'), gobak:S('BOOLEAN')}}},
     unknown:{type:'ARRAY', items:S('STRING')}
   }};
 }
@@ -2453,10 +2461,33 @@ function applyVoiceOnS2(parsed){
     st.voiceApplied=(st.voiceApplied||[]).filter(function(x){ return x!==label; });
     st.voiceMiss=(st.voiceMiss||[]).concat([label+'은 누구인지 몰라 비워 뒀어요']);
   }
-  mark('pi','pi','피박');
-  mark('gwang','gwang','광박');
-  mark('meong','meong','멍박');
-  mark('gobak','gobak','고박');
+  if((parsed.missed||[]).some(function(m){ return /없는 이름|모호한 이름/.test(m); })){
+    /* 이름을 되물을 때는 박을 짐작해서 채우지 않는다 */
+  } else if(parsed.baks&&parsed.baks.length){
+    parsed.baks.forEach(function(b){
+      if(!st.lo[b.idx]){
+        st.voiceMiss=(st.voiceMiss||[]).concat([(g.players[b.idx]?g.players[b.idx].name:'그 사람')+'은 이번 판에서 진 사람이 아니에요']);
+        return;
+      }
+      if(b.pi) st.lo[b.idx].pi=true;
+      if(b.gwang) st.lo[b.idx].gwang=true;
+      if(b.gobak) st.lo[b.idx].gobak=true;
+      if(b.meong) losers.forEach(function(i){ st.lo[i].meong=true; });
+    });
+  } else {
+    mark('pi','pi','피박');
+    mark('gwang','gwang','광박');
+    mark('meong','meong','멍박');
+    mark('gobak','gobak','고박');
+  }
+}
+function voiceNameAsk(miss){
+  var m=(miss||[]).filter(function(x){ return /없는 이름|모호한 이름|맞추지 못|못 알아들은 말/.test(x); })[0];
+  if(!m) return '';
+  var name=(String(m).split(':')[1]||'').split(',')[0].trim();
+  if(/모호|비슷|여러/.test(m)) return (name||'그 이름')+'이 여러 명과 비슷해요. 누구인지 다시 말해 주세요';
+  if(name) return name+'은 참가자가 아니에요. 누구인지 다시 말해 주세요';
+  return m;
 }
 function renderS2(){
   var h='<div class="box"><h2>2단계: 점수와 옵션</h2>'+micHtml()+voiceNoteHtml()+'<p>'+esc(g.players[st.w].name)+' 님 승</p>'+

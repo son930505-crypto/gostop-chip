@@ -245,12 +245,69 @@
     }
 
     var nameHits = findNames(heard, names);
+    var BAK_TOKENS = [
+      { w: '피박광박', pi: 1, gwang: 1 }, { w: '광박피박', pi: 1, gwang: 1 },
+      { w: '가자박', gobak: 1 }, { w: '고박', gobak: 1 }, { w: '멍박', meong: 1 }, { w: '멍텔', meong: 1 },
+      { w: '광박', gwang: 1 }, { w: '피박', pi: 1 }
+    ];
 
     function nearName(at) {
       var best = null, bestD = 8;
       nameHits.forEach(function (h) {
         var d = Math.min(Math.abs(h.end - at), Math.abs(h.start - at));
         if (d < bestD) { bestD = d; best = h; }
+      });
+      return best;
+    }
+    function collectBaks(src) {
+      var spans = [], i = 0, t;
+      while (i < src.length) {
+        var hit = null;
+        for (t = 0; t < BAK_TOKENS.length; t++) {
+          if (src.indexOf(BAK_TOKENS[t].w, i) === i) { hit = BAK_TOKENS[t]; break; }
+        }
+        if (!hit) { i++; continue; }
+        spans.push({ start: i, end: i + hit.w.length, tok: hit });
+        i += hit.w.length;
+      }
+      var rows = [];
+      spans.forEach(function (sp) {
+        var best = null, bestD = 1e9, before = false;
+        nameHits.forEach(function (h) {
+          var d, bef;
+          if (h.end <= sp.start) { d = sp.start - h.end; bef = true; }
+          else if (h.start >= sp.end) { d = h.start - sp.end; bef = false; }
+          else return;
+          if (d < bestD || (d === bestD && bef && !before)) { bestD = d; best = h; before = bef; }
+        });
+        if (!best) return;
+        var row = null;
+        rows.forEach(function (b) { if (b.idx === best.idx) row = b; });
+        if (!row) { row = { idx: best.idx, pi: false, gwang: false, meong: false, gobak: false }; rows.push(row); }
+        if (sp.tok.pi) row.pi = true;
+        if (sp.tok.gwang) row.gwang = true;
+        if (sp.tok.meong) row.meong = true;
+        if (sp.tok.gobak) row.gobak = true;
+      });
+      return { spans: spans, rows: rows };
+    }
+    function uniqHits(arr) {
+      var seen = {}, o = [];
+      arr.forEach(function (h) { if (seen[h.idx]) return; seen[h.idx] = 1; o.push(h); });
+      return o;
+    }
+    function closestToScore(cands) {
+      var marks = [], at = 0;
+      while ((at = compact.indexOf('점', at)) >= 0) { marks.push(at); at += 1; }
+      var gj = compact.search(/가자|고/);
+      if (gj >= 0) marks.push(gj);
+      if (!marks.length) return cands[0];
+      var best = cands[0], bestD = 1e9;
+      cands.forEach(function (h) {
+        marks.forEach(function (m) {
+          var d = Math.min(Math.abs(h.end - m), Math.abs(h.start - m));
+          if (d < bestD) { bestD = d; best = h; }
+        });
       });
       return best;
     }
@@ -263,43 +320,40 @@
       compact = compact.slice(0, absDead) + '××' + compact.slice(absDead + 2);
     }
     function alive(h) { return out.deadIndexes.indexOf(h.idx) < 0; }
-    var seatHits = nameHits.filter(function (h) { return h.seat && alive(h); });
+    var bakPack = collectBaks(compact);
+    var owner = {};
+    bakPack.rows.forEach(function (b) { if (b.pi || b.gwang || b.meong || b.gobak) owner[b.idx] = 1; });
+    var seatHits = uniqHits(nameHits.filter(function (h) { return h.seat && alive(h); }));
     var winAt = compact.search(/승리|이겼|이김|이긴/);
     if (winAt < 0) winAt = compact.search(/(?:^|[^가-힣])승(?:[^가-힣]|$)/);
-    if (seatHits.length) {
-      out.winner = seatHits[0].name;
-      out.winnerIndex = seatHits[0].idx;
-      out.seatWinner = true;
-      applied.push('승자 ' + seatHits[0].name);
-    } else if (winAt >= 0) {
+    function takeWinner(h, seat) {
+      out.winner = h.name;
+      out.winnerIndex = h.idx;
+      out.seatWinner = !!seat;
+      applied.push('승자 ' + h.name);
+    }
+    if (winAt >= 0) {
       var who = null, whoD = 8;
       nameHits.forEach(function (h) {
         if (!alive(h)) return;
         var d = Math.min(Math.abs(h.end - winAt), Math.abs(h.start - winAt));
         if (d < whoD) { whoD = d; who = h; }
       });
-      if (who) {
-        out.winner = who.name;
-        out.winnerIndex = who.idx;
-        applied.push('승자 ' + who.name);
-      } else if (nameHits.filter(alive).length === 1) {
-        who = nameHits.filter(alive)[0];
-        out.winner = who.name;
-        out.winnerIndex = who.idx;
-        applied.push('승자 ' + who.name);
-      } else if (out.deadIndexes.length === 0) {
-        missed.push('승자 이름을 참가자와 맞추지 못했어요');
-      }
-    } else if (nameHits.filter(alive).length === 1) {
-      var only = nameHits.filter(alive)[0];
-      out.winner = only.name;
-      out.winnerIndex = only.idx;
-      applied.push('승자 ' + only.name);
-    } else if (nameHits.filter(alive).length > 1) {
-      var first = nameHits.filter(alive)[0];
-      out.winner = first.name;
-      out.winnerIndex = first.idx;
-      applied.push('승자 ' + first.name);
+      if (who) takeWinner(who, who.seat);
+      else if (nameHits.filter(alive).length === 1) takeWinner(nameHits.filter(alive)[0], false);
+      else if (out.deadIndexes.length === 0) missed.push('승자 이름을 참가자와 맞추지 못했어요');
+    } else if (seatHits.length === 1) {
+      takeWinner(seatHits[0], true);
+    } else if (seatHits.length > 1) {
+      var freeSeats = seatHits.filter(function (h) { return !owner[h.idx]; });
+      takeWinner(closestToScore(freeSeats.length ? freeSeats : seatHits), true);
+    } else {
+      var aliveHits = uniqHits(nameHits.filter(alive));
+      var free = aliveHits.filter(function (h) { return !owner[h.idx]; });
+      if (free.length === 1) takeWinner(free[0], false);
+      else if (free.length > 1) takeWinner(closestToScore(free), false);
+      else if (aliveHits.length === 1) takeWinner(aliveHits[0], false);
+      else if (aliveHits.length > 1) takeWinner(aliveHits[0], false);
     }
     if (out.deadIndexes.length) applied.push('죽음 ' + out.deadIndexes.map(function (i) { return names[i]; }).join(', '));
 
@@ -344,11 +398,14 @@
 
     function countOf(label, reNum, reBare) {
       var m = compact.match(reNum);
-      if (m) return /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : koNumber(m[1]);
+      if (m) {
+        var g = m[1] || m[2];
+        if (g) return /^\d+$/.test(g) ? parseInt(g, 10) : koNumber(g);
+      }
       if (reBare.test(compact)) return 1;
       return null;
     }
-    var shake = countOf('흔들기', /흔들기?(?:를)?([가-힣]{1,3}|\d+)번/, /흔들기?/);
+    var shake = countOf('흔들기', /흔들기?(?:를)?([가-힣]{1,3}|\d+)번|흔듦(?:을)?([가-힣]{1,3}|\d+)번/, /흔들기?|흔듦/);
     if (shake !== null) { out.shake = shake; applied.push('흔들기 ' + shake); }
     var bomb = countOf('폭탄', /폭탄(?:을)?([가-힣]{1,3}|\d+)번/, /폭탄/);
     if (bomb !== null) { out.bomb = bomb; applied.push('폭탄 ' + bomb); }
@@ -358,23 +415,45 @@
       applied.push('총통 포기');
     }
 
-    function flag(key, word, label) {
-      var at = compact.indexOf(word);
-      if (at < 0) return;
-      out[key] = true;
-      var who = nearName(at);
-      if (who && who.idx !== out.winnerIndex) out.bakWho[key] = who.idx;
-      applied.push(label);
-    }
-    flag('pi', '피박', '피박');
-    flag('gwang', '광박', '광박');
-    flag('meong', '멍박', '멍박');
-    flag('gobak', '고박', '고박');
-    if (!out.gobak) flag('gobak', '가자박', '고박');
+    out.baks = [];
+    bakPack.spans.forEach(function (sp) {
+      if (sp.tok.pi) out.pi = true;
+      if (sp.tok.gwang) out.gwang = true;
+      if (sp.tok.meong) out.meong = true;
+      if (sp.tok.gobak) out.gobak = true;
+    });
+    bakPack.rows.forEach(function (b) {
+      if (b.idx === out.winnerIndex) return;
+      if (out.deadIndexes.indexOf(b.idx) >= 0) return;
+      out.baks.push(b);
+      var bits = [];
+      if (b.pi) bits.push('피박');
+      if (b.gwang) bits.push('광박');
+      if (b.meong) bits.push('멍박');
+      if (b.gobak) bits.push('고박');
+      if (bits.length) applied.push(names[b.idx] + ' ' + bits.join(' '));
+    });
+    if (out.pi && !out.baks.some(function (b) { return b.pi; })) applied.push('피박');
+    if (out.gwang && !out.baks.some(function (b) { return b.gwang; })) applied.push('광박');
+    if (out.meong && !out.baks.some(function (b) { return b.meong; })) applied.push('멍박');
+    if (out.gobak && !out.baks.some(function (b) { return b.gobak; })) applied.push('고박');
+    ['pi', 'gwang', 'meong', 'gobak'].forEach(function (k) {
+      var ids = out.baks.filter(function (b) { return b[k]; }).map(function (b) { return b.idx; });
+      if (ids.length === 1) out.bakWho[k] = ids[0];
+    });
 
+    var nameScan = compact;
+    nameHits.forEach(function (h) { nameScan = nameScan.split(squash(h.name)).join(' '); });
+    nameScan = nameScan.replace(/피박광박|광박피박|가자박|고박|멍텔|멍박|광박|피박|흔들기|흔듦|흔들|폭탄|총통포기|총통을포기|맞가자|맞고|승리|이겼어|이겼|이김|이긴|점수|죽음|죽어|죽었|사망/g, ' ');
+    nameScan = nameScan.replace(/\d+(?:가자|점|고|번)/g, ' ');
+    Object.keys(GAJA_GO).concat(Object.keys(GO_WORD)).forEach(function (w) { nameScan = nameScan.split(w).join(' '); });
+    nameScan = nameScan.replace(/\d+/g, ' ');
+    nameScan.split(/[^가-힣]+/).forEach(function (w) {
+      if (w.length >= 2 && koNumber(w) === null) missed.push('없는 이름: ' + w);
+    });
     var known = compact;
     nameHits.forEach(function (h) { known = known.split(squash(h.name)).join(' '); });
-    known = known.replace(/승리|이겼어|이겼|이김|이긴|점수|흔들기|흔들|폭탄|피박|광박|멍박|고박|가자박|맞가자|맞고|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번|를|을|은|는|이|가/g, ' ');
+    known = known.replace(/피박광박|광박피박|승리|이겼어|이겼|이김|이긴|점수|흔들기|흔듦|흔들|폭탄|피박|광박|멍텔|멍박|고박|가자박|맞가자|맞고|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번/g, ' ');
     known = known.replace(new RegExp(Object.keys(GAJA_GO).sort(function (a, b) { return b.length - a.length; }).join('|') + '|\\d+가자', 'g'), ' ');
     known = known.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
     if (known && /[가-힣]{2,}/.test(known)) {
@@ -464,6 +543,31 @@
     who('gwang', 'gwangWho', '광박');
     who('meong', 'meongWho', '멍박');
     who('gobak', 'gobakWho', '고박');
+    out.baks = [];
+    (Array.isArray(json.losers) ? json.losers : []).forEach(function (row) {
+      row = row || {};
+      var spoken = String(row.who || '').trim();
+      if (!spoken) return;
+      var m = matchPlayer(spoken, names);
+      if (m.ambiguous) { missed.push('모호한 이름: ' + spoken); return; }
+      if (m.index < 0) { missed.push('없는 이름: ' + spoken); return; }
+      if (m.index === out.winnerIndex) return;
+      var b = { idx: m.index, pi: asBool(row.pi), gwang: asBool(row.gwang), meong: asBool(row.meong), gobak: asBool(row.gobak) };
+      if (!(b.pi || b.gwang || b.meong || b.gobak)) return;
+      out.baks.push(b);
+      if (b.pi) out.pi = true;
+      if (b.gwang) out.gwang = true;
+      if (b.meong) out.meong = true;
+      if (b.gobak) out.gobak = true;
+      applied.push(names[m.index] + ' ' + ['pi', 'gwang', 'meong', 'gobak'].filter(function (k) { return b[k]; }).map(function (k) { return { pi: '피박', gwang: '광박', meong: '멍박', gobak: '고박' }[k]; }).join(' '));
+    });
+    if (out.baks.length) {
+      out.bakWho = { pi: null, gwang: null, meong: null, gobak: null };
+      ['pi', 'gwang', 'meong', 'gobak'].forEach(function (k) {
+        var ids = out.baks.filter(function (b) { return b[k]; }).map(function (b) { return b.idx; });
+        if (ids.length === 1) out.bakWho[k] = ids[0];
+      });
+    }
     var unk = json.unknown;
     if (Array.isArray(unk)) {
       var words = unk.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
@@ -587,6 +691,7 @@
       '이 모임은 고가 영어 go라서 말하면 벌금이 있다. 그래서 고가 들어간 말을 가자로 바꿔 말한다. 고가 들어간 다른 말도 같은 식으로 바뀔 수 있다.\n' +
       '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n' +
       '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n' +
+      '패자가 여러 명이면 losers 배열에 사람마다 넣으세요. who는 이름이나 N번, pi 피박, gwang 광박, meong 멍박(멍텔), gobak 고박(가자박). 예: "세훈 5점 2가자 준석 피박 수현 피박광박" → winner 세훈, score 5, go 2, losers [{who:"준석",pi:true},{who:"수현",pi:true,gwang:true}]. 2가자·두가자·이가자=go 2, 한가자·일가자=go 1, 삼가자=go 3. 어순이 바뀌어도 점수·고 옆의 박 없는 사람이 승자고, 박 바로 옆 사람이 그 박을 당합니다. 일부만 말해도 있는 항목만 채우세요. 참가자에 없는 이름이나 누구인지 모르면 unknown에 넣고 losers에는 넣지 마세요.\n' +
       '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, gwang, cheot, yeon2, yeon3, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이·광 개수는 commandCount에 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n' +
       '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n' +
       '정해진 문장이 아니어도 뜻을 기존 동작으로 옮겨. "쉬게 해줘"·"이번 판 빠져"는 dead, "벌금 물려"는 fine, "광 세 장"은 gwang count 3, "첫 뻑"은 cheot, "두 번 연속 뻑"은 yeon2, "세 번 연속 뻑"은 yeon3, "마지막 세 뻑"은 final3, "멍청이"는 fool.\n' +
@@ -652,7 +757,16 @@
     controls = controls || [];
     names = names || [];
     if (geminiResult && geminiResult.ok) {
-      var act = actionFromAi(aiJsonToVoice(geminiResult.json, names), controls);
+      var parsed = aiJsonToVoice(geminiResult.json, names);
+      var act = actionFromAi(parsed, controls);
+      if (act && act.type === 'hand' && !(parsed.baks && parsed.baks.length)) {
+        var ruleHand = parseVoiceScore(text, names);
+        if (ruleHand.baks && ruleHand.baks.length) {
+          parsed.baks = ruleHand.baks;
+          parsed.bakWho = ruleHand.bakWho;
+          ['pi', 'gwang', 'meong', 'gobak'].forEach(function (k) { if (ruleHand[k]) parsed[k] = true; });
+        }
+      }
       if (act) return { source: 'ai', action: act };
     }
     var rule = ruleAction(text, names, controls);
