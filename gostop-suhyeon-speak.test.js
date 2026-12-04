@@ -23,12 +23,12 @@ assert(r.lines.every(function (x) { return x.score === 10 && x.pay === 20000; })
 var fromRound = expectSay(r.lines.map(function (x) {
   return { name: g.players[x.idx].name, score: x.score, mult: x.mult, pay: x.pay, raw: x.raw, parts: x.parts };
 }), r.total);
-assert(fromRound.indexOf('수현 9점 1가자로 났어요.') === 0, fromRound);
-assert(fromRound.indexOf('점당 2천 원.') >= 0, fromRound);
-assert(fromRound.indexOf('준석은 10점(9점+1가자), 2만 원.') >= 0, fromRound);
-assert(fromRound.indexOf('세훈은 10점(9점+1가자), 2만 원.') >= 0, fromRound);
-assert(fromRound.indexOf('미경은 10점(9점+1가자), 2만 원.') >= 0, fromRound);
-assert(fromRound.indexOf('합쳐서 6만 원 땄어요.') >= 0, fromRound);
+assert(fromRound.indexOf('수현 총10점으로') === 0, fromRound);
+assert(fromRound.indexOf('점당') < 0, fromRound);
+assert(fromRound.indexOf('준석 20,000원') >= 0, fromRound);
+assert(fromRound.indexOf('세훈 20,000원') >= 0, fromRound);
+assert(fromRound.indexOf('미경 20,000원') >= 0, fromRound);
+assert(fromRound.indexOf('합 +60,000원입니다') >= 0, fromRound);
 assert(fromRound.indexOf('잃었어요') < 0, '승리는 잃었어요가 아님');
 
 function mime(p) { return p.endsWith('.js') ? 'text/javascript' : 'text/html'; }
@@ -123,11 +123,11 @@ server.listen(8771, '127.0.0.1', function () {
           if (ev.exceptionDetails) throw new Error(JSON.stringify(ev.exceptionDetails).slice(0, 1500));
           var out = ev.result.value;
           function ok(label, text) {
-            assert(text && text.indexOf('점당 2천 원') >= 0, label + ' 점당 ' + text);
-            assert(text.indexOf('준석은 10점(9점+1가자), 2만 원') >= 0, label + ' 준석 ' + text);
-            assert(text.indexOf('세훈은 10점(9점+1가자), 2만 원') >= 0, label + ' 세훈 ' + text);
-            assert(text.indexOf('미경은 10점(9점+1가자), 2만 원') >= 0, label + ' 미경 ' + text);
-            assert(text.indexOf('합쳐서 6만 원 땄어요') >= 0, label + ' 합계 ' + text);
+            assert(text && text.indexOf('수현 총10점으로') >= 0, label + ' 점수 ' + text);
+            assert(text.indexOf('준석 20,000원') >= 0, label + ' 준석 ' + text);
+            assert(text.indexOf('세훈 20,000원') >= 0, label + ' 세훈 ' + text);
+            assert(text.indexOf('미경 20,000원') >= 0, label + ' 미경 ' + text);
+            assert(text.indexOf('합 +60,000원입니다') >= 0, label + ' 합계 ' + text);
             assert(text.indexOf('반영했어요') < 0, label + ' 요약으로 덮임 ' + text);
           }
           ok('수동', out.manual);

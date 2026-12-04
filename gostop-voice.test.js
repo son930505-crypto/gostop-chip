@@ -240,21 +240,30 @@ var winSay = V.suhyeonSay({
     { name: '세훈', score: 3, mult: 1, pay: 6000, raw: 6000, parts: [] }
   ]
 });
-assert(winSay === '수현 3점 났어요. 점당 2천 원. 준석은 광박이라 3점 곱하기 2배, 1만 2천 원. 세훈은 3점, 6천 원. 합쳐서 1만 8천 원 땄어요.', '수현 3점 광박 내역 ' + winSay);
+assert(winSay === '수현 총3점으로. 준석 광박으로 12,000원. 세훈 6,000원. 총 18,000원을 땄습니다. 합 +18,000원입니다.', '수현 3점 광박 내역 ' + winSay);
 var lossSay = V.suhyeonSay({
-  played: true, won: false, winnerName: '세훈', score: 5, go: 2, ppp: 2000, total: 28000,
+  played: true, won: false, winnerName: '세훈', score: 5, go: 2, total: 28000, net: -28000,
   lines: [{ name: '수현', score: 7, mult: 2, pay: 28000, raw: 28000, parts: ['피박 x2'] }]
 });
-assert(lossSay.indexOf('세훈 5점 2가자에 졌어요') >= 0 && lossSay.indexOf('피박이라 7점(5점+2가자) 곱하기 2배') >= 0 && lossSay.indexOf('2만 8천 원') >= 0 && lossSay.indexOf('점당') >= 0 && lossSay.indexOf('미경') < 0, '수현 패 내역 ' + lossSay);
+assert(lossSay === '수현 세훈 총7점에 피박으로 28,000원을 잃고. 합 -28,000원입니다.', '수현 패 ' + lossSay);
 var go1 = V.suhyeonSay({
-  played: true, won: true, score: 9, go: 1, ppp: 2000, total: 60000,
+  played: true, won: true, score: 9, go: 1, total: 60000, net: 60000,
   lines: [
     { name: '준석', score: 10, mult: 1, pay: 20000, raw: 20000, parts: [] },
     { name: '세훈', score: 10, mult: 1, pay: 20000, raw: 20000, parts: [] },
     { name: '미경', score: 10, mult: 1, pay: 20000, raw: 20000, parts: [] }
   ]
 });
-assert(go1 === '수현 9점 1가자로 났어요. 점당 2천 원. 준석은 10점(9점+1가자), 2만 원. 세훈은 10점(9점+1가자), 2만 원. 미경은 10점(9점+1가자), 2만 원. 합쳐서 6만 원 땄어요.', '9점 1가자 ' + go1);
+assert(go1 === '수현 총10점으로. 준석 20,000원. 세훈 20,000원. 미경 20,000원. 총 60,000원을 땄습니다. 합 +60,000원입니다.', '9점 1가자 ' + go1);
+var jb7 = V.suhyeonSay({
+  played: true, won: true, score: 7, total: 42000, net: 38000,
+  lines: [
+    { name: '세훈', score: 7, mult: 1, pay: 14000, raw: 14000, parts: [] },
+    { name: '미경', score: 7, mult: 2, pay: 28000, raw: 28000, parts: ['피박 x2'] }
+  ],
+  sides: [{ kind: 'gwang', name: '준석', count: 2, amount: 4000, out: true }]
+});
+assert(jb7 === '수현 총7점으로. 세훈 14,000원. 미경 피박으로 28,000원. 총 42,000원을 땄고. 준석 광팔이 2개로 4,000원. 합 +38,000원입니다.', '7점 피박 광팔이 ' + jb7);
 var members = ['수현', '준석', '세훈', '미경'];
 assert(V.parseVoiceScore('수연 3점 세운 피박', members).winner === '수현', '수연→수현');
 assert(V.matchPlayer('세운', members).index === 2 && V.matchPlayer('세후', members).index === 2, '세운·세후→세훈');
@@ -268,12 +277,12 @@ var feeSay = V.suhyeonSay({
   ],
   sides: [{ kind: 'gwang', name: '준석', count: 2, amount: 4000, out: true }]
 });
-assert(feeSay.indexOf('점수로 두 명에게 1만 2천 원.') >= 0 && feeSay.indexOf('준석 광팔이 2개로 4천 원 냈어요.') >= 0 && feeSay.indexOf('그래서 최종 8천 원 땄어요.') >= 0, '광팔이 수수료 ' + feeSay);
+assert(feeSay.indexOf('점수로') < 0 && feeSay.indexOf('준석 광팔이 2개로 4,000원') >= 0 && feeSay.indexOf('합 +8,000원입니다') >= 0, '광팔이 수수료 ' + feeSay);
 var capSay = V.suhyeonSay({
-  played: true, won: true, score: 28, go: 0, ppp: 2000, total: 50000,
+  played: true, won: true, score: 28, total: 50000, net: 50000,
   lines: [{ name: '준석', score: 28, mult: 1, pay: 50000, raw: 50000, maxim: true, maximCap: 50000, parts: [] }]
 });
-assert(capSay.indexOf('맥심 한도로 5만 원') >= 0 && capSay.indexOf('합쳐서 5만 원') >= 0, '맥심 ' + capSay);
+assert(capSay.indexOf('준석 맥심으로 50,000원') >= 0 && capSay.indexOf('합 +50,000원입니다') >= 0, '맥심 ' + capSay);
 assert(V.suhyeonSay({ played: false }) === '', '수현 없으면 침묵');
 var bomb1 = V.parseVoiceScore('세훈 3점 폭탄', ['세훈', '준석', '미경']);
 assert(bomb1.winner === '세훈' && bomb1.score === 3 && bomb1.bomb === 1 && bomb1.shake === null, '폭탄 한 번 ' + JSON.stringify(bomb1));

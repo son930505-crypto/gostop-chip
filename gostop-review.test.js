@@ -88,7 +88,7 @@ var jbSay = V.suhyeonSay({
     return { name: jb.players[x.idx].name, score: x.score, mult: x.mult, pay: x.pay, raw: x.raw, parts: x.parts, maxim: !!x.maxim, maximCap: x.maximCap || 0, capped: !!x.capped };
   })
 });
-assert(jbSay === '수현 3점 났어요. 점당 2천 원. 준석은 광박이라 3점 곱하기 2배, 1만 2천 원. 세훈은 3점, 6천 원. 합쳐서 1만 8천 원 땄어요.', '발표 ' + jbSay);
+assert(jbSay === '수현 총3점으로. 준석 광박으로 12,000원. 세훈 6,000원. 총 18,000원을 땄습니다. 합 +18,000원입니다.', '발표 ' + jbSay);
 
 var fee = L.newGame(['수현', '준석', '세훈', '미경'], 100000, 2000);
 [0, 1, 2, 3].forEach(function (i) { L.charge(fee, i, i + 1, 100000); });
@@ -106,6 +106,6 @@ var feeSaid = V.suhyeonSay({
   lines: feeRound.lines.map(function (x) { return { name: fee.players[x.idx].name, score: x.score, mult: x.mult, pay: x.pay, raw: x.raw, parts: x.parts }; }),
   sides: feeSides
 });
-assert(feeSaid.indexOf('점수로 두 명에게 1만 2천 원.') >= 0 && feeSaid.indexOf('준석 광팔이 2개로 4천 원 냈어요.') >= 0 && feeSaid.indexOf('그래서 최종 8천 원 땄어요.') >= 0, '발표 합계=잔액 ' + feeSaid);
+assert(feeSaid.indexOf('준석 광팔이 2개로 4,000원') >= 0 && feeSaid.indexOf('합 +8,000원입니다') >= 0, '발표 합계=잔액 ' + feeSaid);
 
 console.log('ok gostop-review', '피박', payOf(pi, 1).pay, '피박광박', payOf(pi, 2).pay, '잔액500', side.players[1].bal);
