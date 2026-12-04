@@ -2664,7 +2664,10 @@ function voiceConfirmYes(){
   } else if(view==='s3'){
     if(st){ st.voiceAsk=false; st.voiceConfirm=false; }
     voiceConfirmCleanup();
-    applyIt();
+    var said=applyIt();
+    if(said) return;
+    if(!st||!st.voiceFail) voiceSpeak('반영했어요');
+    return;
   } else return;
   if(!st||!st.voiceFail) voiceSpeak('반영했어요');
 }
@@ -2903,7 +2906,9 @@ function applyIt(){
   if (evq && st.evWin===undefined) return alert('이벤트 '+evq.title+': 성공한 사람이나 「아무도 못 함」을 골라 주세요');
   var evw=st.evWin, evOut=Object.assign({}, st.dead||{}, st.rest||{});
   if (evw>=0 && evOut[evw] && !g.admin) return alert('죽은 사람·광팔이는 이벤트 성공자가 될 수 없어요');
-  var r=curRes(); snap();
+  var r=curRes();
+  var suhSay=suhyeonRoundSay(st, r);
+  snap();
   var rn=Object.keys(st.rest||{}).map(function(i){return g.players[i].name;});
   var dn=Object.keys(st.dead||{}).map(function(i){return g.players[i].name;});
   if (st.order) g.order=st.order.slice();
@@ -2914,7 +2919,26 @@ function applyIt(){
   if (evq){ if (evw>=0){ var er=L.eventApply(g, evw, evq, undefined, evOut); if(er) evMsg=g.players[evw].name+' 님 이벤트 성공! +'+W(er.total); } else g.log.unshift({t:'이벤트', r:g.round, txt:'이벤트 '+evq.title+' 미션 실패 (적용 안 함)'}); g.evNow=null; g.evMin=false; }
   L.finishHand(g, {before:hadMark?null:beforeBals});
   st={}; view='main'; delete g.evPending; // 판 반영 직후엔 팝업 안 띄움. 다음 판 죽음·광팔이 체크 후 maybeShowEvent
-  var ai=L.allIn(g); if (!ai.length && !RO && evDraw()) g.evPending=evPick(); if (ai.length){ render(); if(evMsg) alert(evMsg); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; } render(); if(evMsg&&!ai.length) alert(evMsg);
+  var ai=L.allIn(g); if (!ai.length && !RO && evDraw()) g.evPending=evPick(); if (ai.length){ render(); if(evMsg) alert(evMsg); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; }   render(); if(evMsg&&!ai.length) alert(evMsg);
+  if(suhSay) voiceSpeak(suhSay);
+  return suhSay||'';
+}
+function suhyeonRoundSay(st, r){
+  if(!g||!r||!window.GostopVoice||!GostopVoice.suhyeonSay) return '';
+  var idx=-1;
+  g.players.forEach(function(p,i){ if(String(p.name||'').replace(/\s/g,'')==='수현') idx=i; });
+  if(idx<0) return '';
+  var won=r.winner===idx, line=null;
+  (r.lines||[]).forEach(function(x){ if(x.idx===idx) line=x; });
+  if(!won&&!line) return '';
+  var lo=(st&&st.lo&&st.lo[idx])||{};
+  return GostopVoice.suhyeonSay({
+    played:true, won:won, winnerName:g.players[r.winner]?g.players[r.winner].name:'',
+    score:st?st.score:null, go:st?(st.go||0):0,
+    pi:!!lo.pi, gwang:!!lo.gwang, meong:!!lo.meong, gobak:!!lo.gobak,
+    shake:st?(st.shake||0):0, bomb:st?(st.bomb||0):0,
+    amount:won?(r.total||0):(line.pay||0)
+  });
 }
 
 function renderLog(){
