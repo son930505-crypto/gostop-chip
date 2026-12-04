@@ -30,4 +30,9 @@ assert(a.applied.indexOf('점수 5') >= 0 && a.applied.indexOf('고 2') >= 0, '�
 var miss = V.aiJsonToVoice({ winner: '없는사람', score: 7, go: -1, pi: false, gwang: true, meong: false, gobak: false, unknown: ['우주박'] }, names);
 assert(miss.winnerIndex < 0 && miss.score === 7 && miss.gwang && miss.missed.length >= 2, '빈 항목 ' + miss.missed.join('|'));
 
+var num = V.aiJsonToVoice({ winner: '1번', score: 5, go: 2, pi: true, piWho: '2번', shake: -1, bomb: -1, unknown: [] }, ['철수', '영희']);
+assert(num.winner === '철수' && num.winnerIndex === 0 && num.score === 5 && num.go === 2 && num.bakWho.pi === 1, '번호 호칭 ' + JSON.stringify(num));
+var il = V.aiJsonToVoice({ winner: '일번', score: 4, go: -1, pi: false }, ['철수', '영희', '민수']);
+assert(il.winnerIndex === 0 && il.score === 4, '일번 JSON');
+
 console.log('ok gostop-voice-ai');

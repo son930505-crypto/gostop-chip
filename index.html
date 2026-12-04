@@ -57,6 +57,12 @@ main{padding:12px;max-width:720px;margin:0 auto}
 button{font-size:22px;font-weight:700;border:0;border-radius:14px;padding:16px;width:100%;margin-top:10px;cursor:pointer}
 .b1{background:#e63946;color:#fff}.b2{background:#2a9d8f;color:#fff}.b3{background:#eee;color:#222}.b4{background:#457b9d;color:#fff}
 #micbtn{width:100%;margin-top:8px}
+#keyinline{margin-top:8px}
+#keyinline input{font-size:20px;padding:10px;width:100%;border:2px solid #aaa;border-radius:10px;background:#fff;color:#111}
+#keyinline a{color:#9fd}
+.box #keyinline a{color:#1d4e89}
+a.aichange{display:inline-block;margin-top:6px;font-size:15px;color:#9fd;text-decoration:underline}
+.box a.aichange{color:#1d4e89}
 .small{font-size:17px;padding:10px;margin-top:6px}
 .finerow{display:flex;gap:3px;margin-top:6px;align-items:center;justify-content:center}.finerow .flab{font-size:15px;font-weight:700;color:#7a2e2e;white-space:nowrap}.finerow button{margin:0;padding:6px 0;font-size:19px;width:30px;flex:none;background:#7a2e2e;color:#fff;border-radius:10px}.finerow .fn{min-width:22px;font-size:20px;font-weight:700;text-align:center}
 .gpcard{display:flex;align-items:center;justify-content:center;gap:4px;font-size:15px;font-weight:700;margin-top:6px;color:#333}.gpcard input{width:20px;height:20px}
@@ -1582,7 +1588,7 @@ function renderMain(){
       (hide?'':'<button type="button" class="gpdeadbtn'+(g.gpPick===i?' on':'')+'" onclick="gpDeadUI('+i+')">광팔이 죽음</button>')+
       (hide?'':'<div class="gpcard"><label><input type="checkbox" class="deadcardck" '+((g.deadPick||{})[i]?'checked':'')+(g.admin||(L.deadOk(g)&&!(g.prevDead||{})[i]&&((g.deadPick||{})[i]||!L.restFull(g,i)))?'':' disabled title="'+((g.prevDead||{})[i]?'직전 판에 죽어서 이번 판은 죽음 불가':'이미 쉬는 사람이 있어요 (한 판에 한 명, 나머지 3명은 무조건 참여)')+'"')+' onchange="toggleDeadCard('+i+')">죽음(쉼)'+(g.gpPick===i?' · 광팔이':'')+'</label></div>')+fineCnt(fc[i])+'</div>';
   });
-  h+='</div><p class="tapnote">카드 흰 바탕 빈 곳을 눌러도 죽음(쉼)이 켜지고 꺼져요 (버튼은 그대로)</p>'+orderNote()+'<button class="b1 big" onclick="toS1()">판 끝! 점수 넣기</button>'+
+  h+='</div><p class="tapnote">카드 흰 바탕 빈 곳을 눌러도 죽음(쉼)이 켜지고 꺼져요 (버튼은 그대로)</p>'+orderNote()+micHtml('big')+voiceNoteHtml()+'<button class="b1 big" onclick="toS1()">판 끝! 점수 넣기</button>'+
    '<div class="row"><button class="b3 small" onclick="doVoid()">무효 (나가리·쇼당)</button><button class="b3 small" onclick="undo()">방금 것 되돌리기</button></div>'+
    '<div class="row"><button class="b3 small" onclick="view=\'fine\';render()">벌금 내역</button><button class="b3 small" onclick="view=\'pk\';st={};render()">뻑 내역</button><button class="b3 small" onclick="view=\'evh\';st={};render()">이벤트 내역</button></div>'+
    '<div class="row"><button class="b3 small" onclick="view=\'chg\';render()">충전 내역</button><button class="b3 small" onclick="view=\'log\';render()">기록 보기</button><button class="b3 small" onclick="view=\'set\';render()">설정</button></div>'+
@@ -1986,16 +1992,28 @@ function ppeokBox(){
   done.forEach(function(i){ var r=L.pkFind(g, rc[i]); h+='<div class="calc pkdone">예전 방식(카드)으로 이미 정산: '+esc(L.pkText(g, r))+' · 죽은 사람은 "뻑 내역"에서 고쳐요</div>'; });
   return h+'</div>';
 }
-function micHtml(){
+function micHtml(kind){
   var ok=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
-  return '<button type="button" class="b4" id="micbtn" onclick="voiceStart()">🎤 말로 입력</button>'+(ok?'':'<p class="note" id="micnosupport">이 브라우저는 음성인식 미지원</p>');
+  var big=kind==='big';
+  return '<button type="button" class="'+(big?'b1 big':'b4')+'" id="micbtn" onclick="voiceStart()">🎤 '+(big?'말로 판 입력':'말로 입력')+'</button>'+
+    keyInlineHtml()+(ok?'':'<p class="note" id="micnosupport">이 브라우저는 음성인식 미지원</p>');
+}
+function keyInlineHtml(){
+  if(geminiKey() && !(st&&st.voiceKeyEdit)) return '<p style="text-align:center;margin:4px 0"><a href="#" class="aichange" id="aichange" onclick="st.voiceKeyEdit=true;render();return false">AI 켜짐 · 키 변경</a></p>';
+  return '<div id="keyinline"><p><b>AI 키 넣기</b> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">키 받는 곳</a></p>'+
+    '<p class="note">키는 이 기기에만 저장돼요.</p>'+
+    '<input id="gkeyinline" type="password" autocomplete="off" placeholder="API 키">'+
+    '<div class="row"><button type="button" class="b2" id="keysaveinline" onclick="saveGeminiKey(\'gkeyinline\')">저장</button>'+
+    (geminiKey()?'<button type="button" class="b3" id="keydelinline" onclick="clearGeminiKey()">키 삭제</button>':'')+
+    '</div></div>';
 }
 function voiceNoteHtml(){
   if(!st||(!st.voiceHeard&&!(st.voiceMiss&&st.voiceMiss.length))) return '';
+  var next=view==='s3'?'정산은 이대로 반영을 한 번 눌러야 해요. 고치려면 뒤로 가세요.':'칸만 채웠어요. 정산은 계산하기를 눌러야 해요.';
   return '<div id="voicebox"><p id="voiceheard"><b>들은 말</b> '+esc(st.voiceHeard||'')+'</p>'+
     ((st.voiceApplied&&st.voiceApplied.length)?'<p id="voiceapplied">반영: '+esc(st.voiceApplied.join(', '))+'</p>':'')+
     ((st.voiceMiss&&st.voiceMiss.length)?'<p class="warn" id="voicemiss">'+esc(st.voiceMiss.join(' · '))+'</p>':'')+
-    '<p class="note" id="voicenext">칸만 채웠어요. 정산은 계산하기를 눌러야 해요.</p></div>';
+    '<p class="note" id="voicenext">'+next+'</p></div>';
 }
 function voiceStart(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -2020,8 +2038,9 @@ function geminiSchema(){
   }};
 }
 function geminiPrompt(text, names){
-  return '고스톱 판 입력을 JSON으로만 해석해. 참가자: '+names.join(', ')+'.\n'+
-    '항목은 이 페이지에 있는 것만: winner(승자, 참가자 이름 또는 빈 문자열), score(점수, 없으면 -1), go(고 횟수, 없으면 -1), shake(흔들기 횟수, 없으면 -1), bomb(폭탄 횟수, 없으면 -1), giveup(총통 포기), pi(피박), gwang(광박), meong(멍박), gobak(고박), piWho/gwangWho/meongWho/gobakWho(그 박을 당한 참가자, 없으면 빈 문자열), unknown(알아듣지 못한 말 배열).\n'+
+  return '고스톱 판 입력을 JSON으로만 해석해. 참가자(앞에서부터 1번): '+names.map(function(n,i){ return (i+1)+'번 '+n; }).join(', ')+'.\n'+
+    '항목은 이 페이지에 있는 것만: winner(승자, 참가자 이름 또는 1번·2번 같은 번호, 없으면 빈 문자열), score(점수, 없으면 -1), go(고 횟수, 없으면 -1), shake(흔들기 횟수, 없으면 -1), bomb(폭탄 횟수, 없으면 -1), giveup(총통 포기), pi(피박), gwang(광박), meong(멍박), gobak(고박), piWho/gwangWho/meongWho/gobakWho(그 박을 당한 참가자 이름 또는 번호, 없으면 빈 문자열), unknown(알아듣지 못한 말 배열).\n'+
+    '번호 호칭은 자리입니다. 1번·일번·첫번째는 첫 참가자, 2번·이번·두번째는 둘째 참가자입니다. 이름이 1번이 아니어도 "1번 승리"는 첫 참가자입니다.\n'+
     '자유로운 말투도 이해해. 예: "철수가 이고하고 피박 씌워서 다섯 점 났어" → winner 철수, go 2, pi true, score 5.\n말한 문장:\n'+text;
 }
 function geminiParse(text, names, key){
@@ -2040,9 +2059,49 @@ function voiceUseParsed(text, parsed, note, asMiss){
   st.voiceMiss=(parsed.missed||[]).slice();
   if(note){ if(asMiss) st.voiceMiss.unshift(note); else st.voiceApplied.unshift(note); }
   if(view==='s2'){ applyVoiceOnS2(parsed); render(); return; }
+  if(view==='main'){ voiceOpenHand(parsed); return; }
   if(parsed.winnerIndex>=0) st.w=parsed.winnerIndex;
   st.voiceDraft=parsed;
   render();
+}
+function voiceHandReady(){
+  var rp=L.roundPlayers(g, st.rest||{}, st.dead||{});
+  if(st.conflict==='seon' && !g.admin) return false;
+  if(!rp.ok && !(g.admin && rp.play.length>=2)) return false;
+  if(st.w===undefined || rp.play.indexOf(st.w)<0) return false;
+  return rp.play.filter(function(i){ return i!==st.w; }).length>0;
+}
+function voiceOpenHand(parsed){
+  if(actList().length<2){
+    st.voiceMiss=(st.voiceMiss||[]).concat(['잔액 있는 사람이 2명 이상이어야 해요']);
+    render();
+    return;
+  }
+  var keep={voiceHeard:st.voiceHeard, voiceApplied:(st.voiceApplied||[]).slice(), voiceMiss:(st.voiceMiss||[]).slice(), voiceKeyEdit:st.voiceKeyEdit};
+  st={voiceHeard:keep.voiceHeard, voiceApplied:keep.voiceApplied, voiceMiss:keep.voiceMiss, voiceKeyEdit:keep.voiceKeyEdit};
+  view='s1';
+  initS1();
+  if(!(parsed.winnerIndex>=0) || actList().indexOf(parsed.winnerIndex)<0){
+    st.voiceMiss=st.voiceMiss.concat(['승자를 못 알아들었어요. 이긴 사람을 골라 주세요']);
+    render();
+    return;
+  }
+  st.w=parsed.winnerIndex;
+  seatApply();
+  if(st.w===undefined || !voiceHandReady()){
+    st.voiceMiss=st.voiceMiss.concat(['광팔이·죽음을 먼저 정해 주세요']);
+    render();
+    return;
+  }
+  st.voiceDraft=parsed;
+  toS2();
+  if(view!=='s2') return;
+  if(!(parsed.score>=3) && !g.admin){
+    st.voiceMiss=(st.voiceMiss||[]).concat([parsed.score===null?'점수를 못 알아들었어요':'점수는 3점부터예요']);
+    render();
+    return;
+  }
+  toS3();
 }
 function voiceUseParser(text, why){
   if(!window.GostopVoice||!g) return;
@@ -2062,12 +2121,13 @@ function voiceFromSpeech(text){
   }).catch(function(){ voiceUseParser(text,'AI 호출에 실패해 규칙으로 채웠어요'); });
 }
 function voiceApplyText(text){ voiceFromSpeech(text); }
-function saveGeminiKey(){
-  var el=$('gkey'), v=el?(el.value||'').trim():'';
+function saveGeminiKey(id){
+  var el=$(id||'gkey'), v=el?(el.value||'').trim():'';
   try{ if(v) localStorage.setItem(GEMINI_KEY,v); else localStorage.removeItem(GEMINI_KEY); }catch(e){}
+  if(st) st.voiceKeyEdit=false;
   render();
 }
-function clearGeminiKey(){ try{ localStorage.removeItem(GEMINI_KEY); }catch(e){} var el=$('gkey'); if(el) el.value=''; render(); }
+function clearGeminiKey(){ try{ localStorage.removeItem(GEMINI_KEY); }catch(e){} var el=$('gkey'); if(el) el.value=''; if(st) st.voiceKeyEdit=false; render(); }
 function applyVoiceOnS2(parsed){
   var play=[st.w].concat(Object.keys(st.lo||{}).map(Number));
   if(parsed.winnerIndex>=0&&play.indexOf(parsed.winnerIndex)>=0&&parsed.winnerIndex!==st.w){
@@ -2131,7 +2191,7 @@ function curRes(){
     gwangs:[] }); // 광값은 카드·판 끝 화면 +/-에서 이미 정산 (이중 정산 안 함)
 }
 function renderS3(){
-  var r=curRes(), h='<div class="box"><h2>'+(r.ppeokNWin?'최종3뻑 승: 결과 확인':r.ppeokWin?'3연뻑 승: 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>';
+  var r=curRes(), h='<div class="box"><h2>'+(r.ppeokNWin?'최종3뻑 승: 결과 확인':r.ppeokWin?'3연뻑 승: 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>'+voiceNoteHtml();
   var liveFinal=(g.pks||[]).filter(function(x){ return x.src==='live' && x.i===st.w && ((r.ppeokNWin && x.finalLive) || (r.ppeokWin && !r.ppeokNWin && x.yeonLive && x.level>=3)); })[0];
   if ((r.ppeokNWin || (r.ppeokWin && !r.ppeokNWin)) && liveFinal){
     h+='<p class="note" id="finalpaid">'+(r.ppeokNWin?'이 5점':'이 '+liveFinal.points+'점')+'은 뻑을 체크할 때 이미 보유머니에서 빠졌어요.</p>';

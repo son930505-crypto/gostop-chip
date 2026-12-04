@@ -75,6 +75,25 @@
     return n + cur;
   }
 
+  var SEATS = [
+    { i: 0, words: ['1번', '일번', '첫번째', '첫째'] },
+    { i: 1, words: ['2번', '이번', '두번째', '둘째'] },
+    { i: 2, words: ['3번', '삼번', '세번째', '셋째'] },
+    { i: 3, words: ['4번', '사번', '네번째', '넷째'] },
+    { i: 4, words: ['5번', '오번', '다섯번째', '다섯째'] },
+    { i: 5, words: ['6번', '육번', '여섯번째', '여섯째'] }
+  ];
+  function seatIndex(q, count) {
+    var i, j;
+    for (i = 0; i < SEATS.length; i++) {
+      if (SEATS[i].i >= count) continue;
+      for (j = 0; j < SEATS[i].words.length; j++) {
+        if (q === SEATS[i].words[j]) return SEATS[i].i;
+      }
+    }
+    return -1;
+  }
+
   function matchPlayer(spoken, names) {
     var q = squash(spoken);
     if (!q || !names || !names.length) return { index: -1, ambiguous: false };
@@ -85,9 +104,12 @@
       if (n === q) exact.push(i);
       else if (n.length >= 2 && q.length >= 2 && (n.indexOf(q) >= 0 || q.indexOf(n) >= 0 || editDist(n, q) <= 1)) loose.push(i);
     }
-    var pool = exact.length ? exact : loose;
-    if (pool.length === 1) return { index: pool[0], ambiguous: false };
-    if (pool.length > 1) return { index: -1, ambiguous: true };
+    if (exact.length === 1) return { index: exact[0], ambiguous: false };
+    if (exact.length > 1) return { index: -1, ambiguous: true };
+    var seat = seatIndex(q, names.length);
+    if (seat >= 0) return { index: seat, ambiguous: false };
+    if (loose.length === 1) return { index: loose[0], ambiguous: false };
+    if (loose.length > 1) return { index: -1, ambiguous: true };
     return { index: -1, ambiguous: false };
   }
 
@@ -123,6 +145,22 @@
       }
       if (at >= 0 && !used.some(function (u) { return at < u.end && at + n.length > u.start; })) {
         used.push({ start: at, end: at + n.length, idx: p.idx, name: names[p.idx] });
+      }
+    });
+    var seatWords = [];
+    SEATS.forEach(function (s) {
+      if (s.i >= names.length) return;
+      s.words.forEach(function (w) { seatWords.push({ w: w, i: s.i }); });
+    });
+    seatWords.sort(function (a, b) { return b.w.length - a.w.length; });
+    seatWords.forEach(function (s) {
+      var from = 0, at;
+      while ((at = compact.indexOf(s.w, from)) >= 0) {
+        if (!used.some(function (u) { return at < u.end && at + s.w.length > u.start; })) {
+          used.push({ start: at, end: at + s.w.length, idx: s.i, name: names[s.i] });
+          break;
+        }
+        from = at + s.w.length;
       }
     });
     used.sort(function (a, b) { return a.start - b.start; });

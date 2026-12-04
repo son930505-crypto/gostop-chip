@@ -33,4 +33,14 @@ assert(i.score === 11 && i.go === 3, '열한 점 세고 ' + i.score + ' ' + i.go
 
 assert(V.koNumber('이십오') === 25 && V.koNumber('백이') === 102, '큰 수');
 
+var seat = V.parseVoiceScore('1번 승리 다섯 점', ['철수', '영희']);
+assert(seat.winner === '철수' && seat.winnerIndex === 0 && seat.score === 5, '1번 자리 ' + JSON.stringify(seat));
+var seat2 = V.parseVoiceScore('2번 승리 7점', ['철수', '영희']);
+assert(seat2.winner === '영희' && seat2.winnerIndex === 1 && seat2.score === 7, '2번 자리 ' + JSON.stringify(seat2));
+var seat3 = V.parseVoiceScore('일번이 이겼어 3점', ['철수', '영희']);
+assert(seat3.winnerIndex === 0 && seat3.score === 3, '일번 ' + JSON.stringify(seat3));
+assert(V.matchPlayer('첫번째', ['철수', '영희']).index === 0, '첫번째');
+assert(V.matchPlayer('이번', ['철수', '영희']).index === 1, '이번은 2번');
+assert(V.parseVoiceScore('다섯 점 이고', names).winnerIndex < 0, '이고는 자리가 아님');
+
 console.log('ok gostop-voice');
