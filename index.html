@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="gostop-build" content="20261205c">
+<meta name="gostop-build" content="20261205d">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -110,6 +110,8 @@ label.ck input{width:28px;height:28px}
 .log{font-size:17px;border-bottom:1px solid #ddd;padding:8px 0}
 .log.verrann{background:#fff8e6;border-left:4px solid #e6a100;padding-left:8px}
 .verrannlab{display:inline-block;background:#e6a100;color:#222;font-weight:800;border-radius:8px;padding:0 6px;margin-right:6px}
+.log.verrwake{background:#f4f7fb;border-left:4px solid #457b9d;padding-left:8px}
+.verrwakelab{display:inline-block;background:#457b9d;color:#fff;font-weight:800;border-radius:8px;padding:0 6px;margin-right:6px}
 .numstep{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.numstep button{width:64px;min-width:64px;height:56px;margin:0;padding:0;font-size:28px;font-weight:800;touch-action:manipulation}.numstep input{flex:1;min-width:0;margin:0;text-align:center;font-size:24px;font-weight:800;height:56px;box-sizing:border-box}
 .stepper{display:flex;align-items:center;gap:10px}.stepper button{width:64px;margin:0;padding:10px}.stepper span{font-size:26px;font-weight:800;min-width:40px;text-align:center}
 details{background:#fff;color:#111;border-radius:16px;padding:14px;margin-bottom:12px;font-size:17px;line-height:1.6}
@@ -1366,7 +1368,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js?v=20261205c"></script>
+<script src="gostop-voice.js?v=20261205d"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -2144,6 +2146,7 @@ function voiceErrKeep(){
   if(voiceCue && window.GostopVoice && GostopVoice.voiceErrWorth(voiceCue)) voiceErrAdd(voiceCue);
 }
 function voiceStart(){
+  wakeMicBlocked=false;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.GostopVoice){
     voiceCueBegin('', [], '인식');
@@ -2153,10 +2156,11 @@ function voiceStart(){
   wakePause();
   var rec=new SR();
   rec.lang='ko-KR';
+  rec.maxAlternatives=5;
   rec.interimResults=false;
   rec.continuous=false;
   rec.onresult=function(ev){ var alts=[]; try{ alts=voiceAltList(ev.results[0]); }catch(e){} voiceFromSpeech(alts[0]||'', false, false, alts); };
-  function wakeBack(){ if(wakeOn()&&!document.hidden&&!RO) wakeListen(); }
+  function wakeBack(){ if(wakeOn()&&!document.hidden&&!RO&&!wakeMicBlocked) wakeListen(); }
   rec.onerror=function(){
     voiceCueBegin('', [], '인식');
     voiceCueFinish({failed:true, applied:false, missed:['음성을 알아듣지 못했어요'], summary:'인식 실패', command:'인식', screen:voiceScreenName()});
@@ -2169,19 +2173,19 @@ function voiceStart(){
     st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack();
   }
 }
-var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null;
+var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null, wakeMicBlocked=false, wakeBackoff=400, wakeMissAt=0;
 var WAKE_FOLLOW_MS=8000;
 function wakeOn(){ try{ return localStorage.getItem(WAKE_KEY)==='1'; }catch(e){ return false; } }
 function wakeHtml(){
   var on=wakeOn();
-  var status=!on?'호출어 대기 꺼짐':(wakeHot?'들어요. 이어서 말해 주세요':'심판 또는 점수반영이라고 부르면 들어요');
+  var status=!on?'호출어 대기 꺼짐':(wakeMicBlocked?'마이크 권한이 없어요. 화면을 누르면 다시 묻어요':(wakeHot?'들어요. 이어서 말해 주세요':'심판 또는 점수반영이라고 부르면 들어요'));
   return '<div id="wakebox"><label class="ck" id="wakelabel"><input type="checkbox" id="waketoggle" '+(on?'checked':'')+' onchange="setWake(this.checked)">호출어 대기</label>'+
     '<p id="wakestatus"'+(wakeHot?' class="wakehot"':'')+'>'+status+'</p>'+
     '<p class="note" id="wakenote">화면이 켜져 있고 이 페이지가 열려 있을 때만 들어요.</p></div>';
 }
 function setWake(on){
   try{ localStorage.setItem(WAKE_KEY, on?'1':'0'); }catch(e){}
-  if(on) wakeListen(); else wakeStop();
+  if(on){ wakeMicBlocked=false; wakeBackoff=400; wakeListen(); } else wakeStop();
   render();
 }
 function wakePause(){
@@ -2216,16 +2220,24 @@ function wakeBeep(){
     o.start(); o.stop(ctx.currentTime+0.17);
   }catch(e){}
 }
+function wakeScheduleRestart(gen){
+  clearTimeout(wakeRestart);
+  var wait=wakeBackoff;
+  wakeBackoff=Math.min(4000, wakeBackoff*2);
+  wakeRestart=setTimeout(function(){ if(gen===wakeGen && !wakeMicBlocked) wakeListen(); }, wait);
+}
 function wakeListen(){
-  if(wakeRec||!wakeOn()||document.hidden||RO) return;
+  if(wakeRec||!wakeOn()||document.hidden||RO||wakeMicBlocked) return;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.GostopVoice) return;
   var gen=wakeGen, rec=new SR();
   wakeRec=rec;
   rec.lang='ko-KR';
+  rec.maxAlternatives=5;
   rec.continuous=true;
   rec.interimResults=false;
   rec.onresult=function(ev){
+    wakeBackoff=400;
     var i=ev.resultIndex||0;
     for(;i<ev.results.length;i++){
       if(!ev.results[i].isFinal) continue;
@@ -2238,20 +2250,33 @@ function wakeListen(){
     if(err==='not-allowed'||err==='service-not-allowed'){
       if(wakeRec===rec) wakeRec=null;
       wakeGen++;
-      st.voiceMiss=['마이크 권한이 없어 호출어를 못 들어요'];
+      wakeMicBlocked=true;
+      st.voiceMiss=['마이크 권한이 없어 호출어를 못 들어요. 화면을 누르면 다시 묻어요'];
       voiceCueBegin('', [], '호출어');
       voiceCueFinish({failed:true, applied:false, missed:['마이크 권한이 없어 호출어를 못 들어요'], summary:'마이크 권한 없음', command:'호출어', screen:voiceScreenName()});
       render();
+      return;
     }
   };
   rec.onend=function(){
     if(wakeRec===rec) wakeRec=null;
-    if(gen!==wakeGen||!wakeOn()||document.hidden||RO) return;
-    clearTimeout(wakeRestart);
-    wakeRestart=setTimeout(function(){ if(gen===wakeGen) wakeListen(); }, 400);
+    if(gen!==wakeGen||!wakeOn()||document.hidden||RO||wakeMicBlocked) return;
+    wakeScheduleRestart(gen);
   };
-  try{ rec.start(); }catch(e){ if(wakeRec===rec) wakeRec=null; }
+  try{ rec.start(); }catch(e){
+    if(wakeRec===rec) wakeRec=null;
+    if(gen===wakeGen && wakeOn() && !document.hidden && !RO && !wakeMicBlocked) wakeScheduleRestart(gen);
+  }
 }
+function wakeRetryOnTap(){
+  if(!wakeMicBlocked||!wakeOn()||document.hidden||RO) return;
+  wakeMicBlocked=false;
+  wakeBackoff=400;
+  wakeGen++;
+  wakeListen();
+  if(view) render();
+}
+document.addEventListener('pointerdown', wakeRetryOnTap, true);
 function voiceUiDanger(label, kind){
   var s=String(label||'').replace(/[^\uAC00-\uD7A3a-zA-Z0-9]/g,'');
   if(kind==='field'||kind==='check') return true;
@@ -2346,11 +2371,20 @@ function voiceMissHeard(text){
   voiceCueFinish();
   render(); voiceSpeak(msg);
 }
+function voiceLogWakeMiss(text, alts){
+  var now=Date.now();
+  var allow=window.GostopVoice&&GostopVoice.wakeMissAllow?GostopVoice.wakeMissAllow(wakeMissAt, now, text):{ok:!!String(text||'').trim(), t:now};
+  if(!allow.ok) return;
+  wakeMissAt=allow.t;
+  voiceErrAdd({ kind:'wake-miss', heard:String(text||''), alts:alts||[], screen:voiceScreenName(), t:allow.t, summary:'호출어 없음', failed:true, version:voicePageVersion() });
+}
 function wakeHeard(text, alts){
-  if(!window.GostopVoice||!g||!text) return;
-  var gate=window.GostopVoice.wakeGate(text, {confirming:!!(st&&st.voiceConfirm), hot:!!wakeHot});
-  if(gate.act==='confirm'){ voiceConfirmHeard(text, alts); return; }
-  if(gate.act==='silent') return;
+  var list=(alts&&alts.length)?alts:(text?[text]:[]);
+  list=list.map(function(s){ return String(s||'').trim(); }).filter(Boolean);
+  if(!window.GostopVoice||!g||!list.length) return;
+  var gate=window.GostopVoice.wakeFromAlts?window.GostopVoice.wakeFromAlts(list, {confirming:!!(st&&st.voiceConfirm), hot:!!wakeHot}):window.GostopVoice.wakeGate(list[0], {confirming:!!(st&&st.voiceConfirm), hot:!!wakeHot});
+  if(gate.act==='confirm'){ voiceConfirmHeard(list[0], list); return; }
+  if(gate.act==='silent'){ voiceLogWakeMiss(list[0], list); return; }
   if(gate.act==='arm'){
     wakeArmFollow(); wakeBeep();
     st.voiceHeard=gate.heard||text; st.voiceApplied=[]; st.voiceMiss=['들어요. 이어서 말해 주세요'];
@@ -2358,7 +2392,7 @@ function wakeHeard(text, alts){
     return;
   }
   wakeClearFollow();
-  voiceFromSpeech(gate.text, true, true, alts);
+  voiceFromSpeech(gate.text, true, true, list);
 }
 var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL_KEY='gostop_gemini_model';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
@@ -2397,38 +2431,54 @@ function geminiReadJson(data){
   if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
   return JSON.parse(t);
 }
-function geminiGenerateOne(model, prompt, schema, key, ctrl){
+function geminiGenerateOne(model, prompt, schema, key, ms){
+  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, ms||4000):null;
+  function clear(){ if(timer) clearTimeout(timer); }
   var url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key);
   return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl?ctrl.signal:undefined,body:JSON.stringify({
     contents:[{role:'user',parts:[{text:prompt}]}],
     generationConfig:{responseMimeType:'application/json',responseSchema:schema,thinkingConfig:{thinkingBudget:0}}
   })}).then(function(r){
     if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){
+      clear();
       var msg=''; try{ msg=(body&&body.error&&body.error.message)||''; }catch(e){}
       var err=new Error('gemini');
       err.reason=geminiErrText(r.status, body);
-      err.modelMissing=window.GostopVoice&&GostopVoice.geminiModelMissing?GostopVoice.geminiModelMissing(r.status, msg):(r.status===404);
+      err.modelMissing=window.GostopVoice&&GostopVoice.geminiModelMissing?GostopVoice.geminiModelMissing(r.status, msg):(r.status===404||r.status===503||r.status===429);
+      err.retry=!!err.modelMissing;
       throw err;
     });
     return r.json();
-  }).then(geminiReadJson).catch(function(e){
+  }).then(function(data){ clear(); return geminiReadJson(data); }).catch(function(e){
+    clear();
+    if(e&&e.name==='AbortError'){ var abortErr=new Error('gemini'); abortErr.reason='시간 초과'; abortErr.retry=true; abortErr.modelMissing=true; throw abortErr; }
     if(e&&e.reason) throw e;
     var err=new Error('gemini');
-    err.reason=(e&&e.name==='AbortError')?'시간 초과':(e instanceof SyntaxError?'응답 형식 오류':'네트워크 오류');
+    err.reason=(e instanceof SyntaxError)?'응답 형식 오류':'네트워크 오류';
     throw err;
   });
 }
+function geminiForget(model){
+  if(model && model===geminiModelSaved()){ try{ localStorage.removeItem(GEMINI_MODEL_KEY); }catch(e){} }
+}
 function geminiGenerate(prompt, schema, key, ms){
   var budget=ms||12000;
-  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, budget):null;
-  var run=window.GostopVoice&&GostopVoice.geminiRunModels?GostopVoice.geminiRunModels:function(){ return geminiGenerateOne('gemini-flash-latest', prompt, schema, key, ctrl); };
+  var cap=budget<=5000?1500:4000;
+  var run=window.GostopVoice&&GostopVoice.geminiRunModels?GostopVoice.geminiRunModels:function(){ return geminiGenerateOne('gemini-flash-latest', prompt, schema, key, cap); };
   return run({
     saved:geminiModelSaved(),
     budgetMs:budget,
-    call:function(model){ return geminiGenerateOne(model, prompt, schema, key, ctrl); },
+    minLeft:500,
+    call:function(model, left){
+      var slice=Math.min(cap, left||cap);
+      return geminiGenerateOne(model, prompt, schema, key, slice).catch(function(err){
+        if(err&&(err.retry||err.modelMissing)) geminiForget(model);
+        throw err;
+      });
+    },
     remember:function(model){ try{ localStorage.setItem(GEMINI_MODEL_KEY, model); }catch(e){} }
-  }).then(function(json){ if(timer) clearTimeout(timer); return json; }, function(e){ if(timer) clearTimeout(timer); throw e; });
+  });
 }
 function geminiParse(text, names, key, labels){
   var prompt=window.GostopVoice?window.GostopVoice.commandPrompt(text, names, labels||[]):String(text||'');
@@ -2755,7 +2805,7 @@ function voiceConfirmListen(){
   if(!SR) return;
   confirmOnly=true;
   var rec=new SR(); confirmRec=rec;
-  rec.lang='ko-KR'; rec.continuous=true; rec.interimResults=false;
+  rec.lang='ko-KR'; rec.maxAlternatives=5; rec.continuous=true; rec.interimResults=false;
   rec.onresult=function(ev){
     var i=ev.resultIndex||0;
     for(;i<ev.results.length;i++){
@@ -3171,6 +3221,13 @@ function renderVerr(){
       h+='</div>';
       return;
     }
+    if(row.kind==='wake-miss'){
+      h+='<div class="log verrwake" id="verr'+i+'"><span class="verrwakelab">호출어 없음</span><b>'+esc(when)+'</b> · '+esc(row.screen||'')+'<br>들은 말: '+esc(row.heard||'');
+      if(row.alts&&row.alts.length>1) h+='<br>후보: '+esc(row.alts.join(' | '));
+      if(!row.sent) h+='<br>미전송';
+      h+='</div>';
+      return;
+    }
     h+='<div class="log" id="verr'+i+'"><b>'+esc(when)+'</b> · '+esc(row.screen||'')+' · '+esc(row.command||'')+'<br>들은 말: '+esc(row.heard||'(없음)');
     if(row.alts&&row.alts.length>1) h+='<br>후보: '+esc(row.alts.join(' | '));
     h+='<br>요약: '+esc(row.summary||'')+'<br>못 알아들음: '+esc((row.missed||[]).join(' · '));
@@ -3337,7 +3394,7 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
-var APP_BUILD='20261205c';
+var APP_BUILD='20261205d';
 function freshHold(){
   if(RO) return true;
   if(view==='s1'||view==='s2'||view==='s3') return true;
@@ -3363,7 +3420,7 @@ function checkAppBuild(){
 document.addEventListener('visibilitychange', function(){
   if(RO) return;
   if(document.hidden) wakePause();
-  else { if(wakeOn()) wakeListen(); checkAppBuild(); }
+  else { if(wakeOn()&&!wakeMicBlocked) wakeListen(); checkAppBuild(); }
 });
 setTimeout(checkAppBuild, 600);
 boot();
