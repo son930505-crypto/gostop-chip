@@ -233,6 +233,10 @@ assert(V.matchPlayer('미경', live).index === 0 && V.parseVoiceScore('미경4�
 var mix = V.parseVoiceScore('세훈6점 미경 피박 준석 피박광박', ['세훈', '미경', '준석']);
 function mixBak(name) { var i = ['세훈', '미경', '준석'].indexOf(name); return (mix.baks || []).filter(function (b) { return b.idx === i; })[0]; }
 assert(mix.winner === '세훈' && mix.score === 6 && mixBak('미경').pi && !mixBak('미경').gwang && mixBak('준석').pi && mixBak('준석').gwang, '세훈6점 미경 피박 준석 피박광박 ' + JSON.stringify(mix.baks));
+assert(V.suhyeonSay({ played: true, won: false, winnerName: '세훈', score: 5, go: 2, pi: true, amount: 30000 }) === '수현, 세훈 5점 2가자에 피박으로 3만 원 잃었어요', '수현 패');
+assert(V.suhyeonSay({ played: true, won: true, score: 5, go: 2, amount: 84000 }) === '수현, 5점 2가자로 8만 4천 원 땄어요', '수현 승');
+assert(V.suhyeonSay({ played: false }) === '' && V.suhyeonSay({ played: true, won: false, winnerName: '세훈', score: 6, pi: true, gwang: true, amount: 56000 }).indexOf('피박광박') >= 0, '수현 없으면 침묵, 피박광박');
+assert(V.suhyeonSay({ played: true, won: false, winnerName: '세훈', score: 5, go: 2, pi: true, amount: 30000 }).indexOf('미경') < 0, '다른 사람 결과는 말하지 않음');
 var bomb1 = V.parseVoiceScore('세훈 3점 폭탄', ['세훈', '준석', '미경']);
 assert(bomb1.winner === '세훈' && bomb1.score === 3 && bomb1.bomb === 1 && bomb1.shake === null, '폭탄 한 번 ' + JSON.stringify(bomb1));
 ['세훈 3점 폭탄 2번', '세훈 3점 폭탄 두번', '세훈 3점 폭탄 두 번'].forEach(function (s) {

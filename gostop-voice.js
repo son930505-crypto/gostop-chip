@@ -926,7 +926,45 @@
     return { index: pool[0].i, value: num ? num.n : null, ambiguous: [] };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
+  function moneySay(n) {
+    n = Math.abs(Math.round(+n || 0));
+    if (!n) return '0원';
+    var man = Math.floor(n / 10000), rest = n % 10000, cheon = Math.floor(rest / 1000), tail = rest % 1000, bits = [];
+    if (man) bits.push(man + '만');
+    if (cheon) bits.push(cheon + '천');
+    if (tail) bits.push(String(tail));
+    return bits.join(' ') + ((man || cheon) ? ' 원' : '원');
+  }
+  // 점수 반영 직후 수현 한 명만 말하는 문장. 그 판에 없으면 빈 문자열.
+  function suhyeonSay(opt) {
+    opt = opt || {};
+    if (!opt.played) return '';
+    var money = moneySay(opt.amount);
+    var bits = [];
+    if (opt.score !== null && opt.score !== undefined && opt.score !== '') bits.push(opt.score + '점');
+    if (opt.go > 0) bits.push(opt.go + '가자');
+    var scoreGo = bits.join(' ');
+    var why = [];
+    if (opt.pi && opt.gwang) why.push('피박광박');
+    else {
+      if (opt.pi) why.push('피박');
+      if (opt.gwang) why.push('광박');
+    }
+    if (opt.meong) why.push('멍박');
+    if (opt.gobak) why.push('고박');
+    if (opt.shake > 0) why.push('흔들기');
+    if (opt.bomb > 0) why.push('폭탄');
+    var reason = why.join(' ');
+    if (opt.won) {
+      var how = [scoreGo, reason].filter(Boolean).join(' ');
+      return '수현, ' + (how ? how + '로 ' : '') + money + ' 땄어요';
+    }
+    var mid = [String(opt.winnerName || '').trim(), scoreGo].filter(Boolean).join(' ');
+    if (reason) return '수현, ' + mid + '에 ' + reason + '으로 ' + money + ' 잃었어요';
+    return '수현, ' + mid + '에 ' + money + ' 잃었어요';
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
