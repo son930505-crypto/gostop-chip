@@ -1100,6 +1100,7 @@
   }
   function voiceErrWorth(raw) {
     if (!raw) return false;
+    if (raw.kind === 'announce') return !!String(raw.text || '').trim();
     if (raw.failed || raw.cancel || raw.edited) return true;
     if (voiceErrList(raw.missed).length || voiceErrList(raw.unknown).length || voiceErrList(raw.ambiguous).length) return true;
     return false;
@@ -1123,7 +1124,10 @@
       applied: !!raw.applied,
       edited: !!raw.edited,
       cancel: !!raw.cancel,
-      failed: !!raw.failed
+      failed: !!raw.failed,
+      kind: raw.kind === 'announce' ? 'announce' : '',
+      text: String(raw.text || ''),
+      version: String(raw.version || '')
     };
   }
   function voiceErrSummary(parsed, command) {
@@ -1149,12 +1153,24 @@
       ambiguous: voiceErrList(row.ambiguous),
       screen: String(row.screen || ''),
       t: row.t || 0,
-      applied: !!row.applied
+      applied: !!row.applied,
+      kind: row.kind === 'announce' ? 'announce' : '',
+      text: String(row.text || '')
     });
   }
-  // 전송 본문. 들린 말·인식 결과·못 알아들은 항목·화면·시각·반영 여부·페이지 버전만.
+  // 전송 본문. 오류는 들린 말·인식 결과만, 결과알림은 말한 문장·들린 말·화면·시각·버전만. 잔액 필드는 넣지 않는다.
   function voiceErrPayload(row, version) {
     row = row || {};
+    if (row.kind === 'announce') {
+      return {
+        kind: 'announce',
+        text: String(row.text || ''),
+        heard: String(row.heard || ''),
+        screen: String(row.screen || ''),
+        t: row.t || 0,
+        version: String(row.version || version || '')
+      };
+    }
     return {
       heard: String(row.heard || ''),
       alts: voiceErrList(row.alts),
@@ -1192,6 +1208,13 @@
     return (list || []).map(function (row, n) {
       var t = new Date(row.t || 0);
       var when = isNaN(t.getTime()) ? '' : (t.getFullYear() + '-' + z(t.getMonth() + 1) + '-' + z(t.getDate()) + ' ' + z(t.getHours()) + ':' + z(t.getMinutes()));
+      if (row.kind === 'announce') {
+        return [
+          (n + 1) + '. ' + when + ' · 결과알림 · 화면 ' + (row.screen || ''),
+          '말한 문장: ' + (row.text || ''),
+          '들은 말: ' + (row.heard || '(없음)')
+        ].join('\n');
+      }
       var tail = (row.applied ? '반영됨' : '반영 안 됨');
       if (row.cancel) tail += ' · 확인 취소';
       if (row.edited) tail += ' · 수정';

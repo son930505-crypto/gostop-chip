@@ -108,6 +108,8 @@ label.ck input{width:28px;height:28px}
 .calc b{font-size:24px}
 .warn{color:#c00;font-size:18px}
 .log{font-size:17px;border-bottom:1px solid #ddd;padding:8px 0}
+.log.verrann{background:#fff8e6;border-left:4px solid #e6a100;padding-left:8px}
+.verrannlab{display:inline-block;background:#e6a100;color:#222;font-weight:800;border-radius:8px;padding:0 6px;margin-right:6px}
 .numstep{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.numstep button{width:64px;min-width:64px;height:56px;margin:0;padding:0;font-size:28px;font-weight:800;touch-action:manipulation}.numstep input{flex:1;min-width:0;margin:0;text-align:center;font-size:24px;font-weight:800;height:56px;box-sizing:border-box}
 .stepper{display:flex;align-items:center;gap:10px}.stepper button{width:64px;margin:0;padding:10px}.stepper span{font-size:26px;font-weight:800;min-width:40px;text-align:center}
 details{background:#fff;color:#111;border-radius:16px;padding:14px;margin-bottom:12px;font-size:17px;line-height:1.6}
@@ -3088,6 +3090,8 @@ function applyIt(){
   if (evw>=0 && evOut[evw] && !g.admin) return alert('죽은 사람·광팔이는 이벤트 성공자가 될 수 없어요');
   var r=curRes();
   var suhScore=st?st.score:null, suhGo=st?(+st.go||0):0, suhRound=(g.round||0)+1;
+  var announceHeard=(voiceCue&&voiceCue.heard)||(st&&st.voiceHeard)||'';
+  var announceScreen=voiceScreenName();
   if(voiceCue){
     var edited=!!(voiceCue.draft && voiceDraftNow()!==voiceCue.draft);
     voiceCueFinish({applied:true, edited:edited, screen:'결과 확인', command:voiceCue.command||'점수'});
@@ -3105,8 +3109,13 @@ function applyIt(){
   st={}; view='main'; delete g.evPending; // 판 반영 직후엔 팝업 안 띄움. 다음 판 죽음·광팔이 체크 후 maybeShowEvent
   var ai=L.allIn(g); if (!ai.length && !RO && evDraw()) g.evPending=evPick(); if (ai.length){ render(); if(evMsg) alert(evMsg); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; }   render(); if(evMsg&&!ai.length) alert(evMsg);
   var suhSay=suhyeonRoundSay(suhScore, suhGo, r, suhRound);
-  if(suhSay) voiceSpeak(suhSay);
+  if(suhSay){ voiceLogAnnounce(suhSay, announceHeard, announceScreen); voiceSpeak(suhSay); }
   return suhSay||'';
+}
+function voiceLogAnnounce(text, heard, screen){
+  text=String(text||'').trim();
+  if(!text) return;
+  voiceErrAdd({ kind:'announce', text:text, heard:String(heard||''), screen:screen||'결과 확인', t:Date.now(), version:voicePageVersion() });
 }
 function suhyeonRoundSay(score, go, r, handRound){
   if(!g||!r||!window.GostopVoice||!GostopVoice.suhyeonSay) return '';
@@ -3149,6 +3158,13 @@ function renderVerr(){
     if(row.edited) tail+=' · 수정';
     if(row.failed) tail+=' · 실패';
     if(!row.sent) tail+=' · 미전송';
+    if(row.kind==='announce'){
+      h+='<div class="log verrann" id="verr'+i+'"><span class="verrannlab">결과알림</span><b>'+esc(when)+'</b> · '+esc(row.screen||'')+'<br>'+esc(row.text||'');
+      if(row.heard) h+='<br>들은 말: '+esc(row.heard);
+      if(!row.sent) h+='<br>미전송';
+      h+='</div>';
+      return;
+    }
     h+='<div class="log" id="verr'+i+'"><b>'+esc(when)+'</b> · '+esc(row.screen||'')+' · '+esc(row.command||'')+'<br>들은 말: '+esc(row.heard||'(없음)');
     if(row.alts&&row.alts.length>1) h+='<br>후보: '+esc(row.alts.join(' | '));
     h+='<br>요약: '+esc(row.summary||'')+'<br>못 알아들음: '+esc((row.missed||[]).join(' · '));

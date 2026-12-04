@@ -435,6 +435,15 @@ assert(V.VOICE_ERR_URL === 'https://ntfy.sh/gostop-voicelog-d2190cb839099977', '
 assert(verrPage.indexOf("fetch('https://ntfy.sh/gostop-voicelog-d2190cb839099977', {method:'POST', body:body})") >= 0, '헤더 없이 POST');
 assert(verrPage.indexOf('자동 전송') >= 0 && verrPage.indexOf('미전송') >= 0 && verrPage.indexOf("!=='0'") >= 0, '전송 토글 기본 켜짐');
 
+var annSay = '수현 총5점으로. 총 +20,000원입니다.';
+var ann = V.addVoiceError([], { kind: 'announce', text: annSay, heard: '미경 3점승 세훈 피박', screen: '결과 확인', t: 50, version: '20261205b' });
+assert(ann.length === 1 && ann[0].kind === 'announce' && ann[0].text === annSay && ann[0].heard === '미경 3점승 세훈 피박' && ann[0].sent === false, '결과알림 저장');
+assert(V.addVoiceError([], { kind: 'announce', text: '  ' }).length === 0, '빈 결과알림은 안 남김');
+var annBody = V.voiceErrPayload(ann[0], '20261205b');
+assert(annBody.kind === 'announce' && annBody.text === annSay && annBody.heard === ann[0].heard && annBody.screen === '결과 확인' && annBody.t === 50 && annBody.version === '20261205b', '결과알림 전송 본문');
+assert(annBody.bal === undefined && annBody.pay === undefined && annBody.amount === undefined && Object.keys(annBody).sort().join(',') === 'heard,kind,screen,t,text,version', '결과알림에 잔액 필드 없음');
+assert(V.voiceErrText(ann).indexOf('결과알림') >= 0 && V.voiceErrText(ann).indexOf(annSay) >= 0, '복사문에 결과알림');
+assert(verrPage.indexOf('voiceLogAnnounce') >= 0 && verrPage.indexOf('verrannlab') >= 0 && verrPage.indexOf('결과알림') >= 0, '탭에 결과알림');
 function geminiMiss(){ var e = new Error('gemini'); e.modelMissing = true; return Promise.reject(e); }
 var geminiTried = [], geminiRemembered = '';
 V.geminiRunModels({
