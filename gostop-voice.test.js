@@ -255,6 +255,20 @@ var go1 = V.suhyeonSay({
   ]
 });
 assert(go1 === '수현 9점 1가자로 났어요. 점당 2천 원. 준석은 10점(9점+1가자), 2만 원. 세훈은 10점(9점+1가자), 2만 원. 미경은 10점(9점+1가자), 2만 원. 합쳐서 6만 원 땄어요.', '9점 1가자 ' + go1);
+var members = ['수현', '준석', '세훈', '미경'];
+assert(V.parseVoiceScore('수연 3점 세운 피박', members).winner === '수현', '수연→수현');
+assert(V.matchPlayer('세운', members).index === 2 && V.matchPlayer('세후', members).index === 2, '세운·세후→세훈');
+assert(V.matchPlayer('수헌', members).index === 0 && V.matchPlayer('준섭', members).index === 1 && V.matchPlayer('미경이', members).index === 3, '비슷한 발음');
+assert(V.commandPrompt('수연 3점', members, []).indexOf('수연·수헌·수현이=수현') >= 0, '프롬프트 별칭');
+var feeSay = V.suhyeonSay({
+  played: true, won: true, score: 3, go: 0, ppp: 2000, total: 12000, net: 8000,
+  lines: [
+    { name: '세훈', score: 3, mult: 1, pay: 6000, raw: 6000, parts: [] },
+    { name: '미경', score: 3, mult: 1, pay: 6000, raw: 6000, parts: [] }
+  ],
+  sides: [{ kind: 'gwang', name: '준석', count: 2, amount: 4000, out: true }]
+});
+assert(feeSay.indexOf('점수로 두 명에게 1만 2천 원.') >= 0 && feeSay.indexOf('준석 광팔이 2개로 4천 원 냈어요.') >= 0 && feeSay.indexOf('그래서 최종 8천 원 땄어요.') >= 0, '광팔이 수수료 ' + feeSay);
 var capSay = V.suhyeonSay({
   played: true, won: true, score: 28, go: 0, ppp: 2000, total: 50000,
   lines: [{ name: '준석', score: 28, mult: 1, pay: 50000, raw: 50000, maxim: true, maximCap: 50000, parts: [] }]

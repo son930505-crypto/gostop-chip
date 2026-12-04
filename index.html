@@ -2924,7 +2924,7 @@ function applyIt(){
   var evw=st.evWin, evOut=Object.assign({}, st.dead||{}, st.rest||{});
   if (evw>=0 && evOut[evw] && !g.admin) return alert('죽은 사람·광팔이는 이벤트 성공자가 될 수 없어요');
   var r=curRes();
-  var suhSay=suhyeonRoundSay(st, r);
+  var suhScore=st?st.score:null, suhGo=st?(+st.go||0):0, suhRound=(g.round||0)+1;
   snap();
   var rn=Object.keys(st.rest||{}).map(function(i){return g.players[i].name;});
   var dn=Object.keys(st.dead||{}).map(function(i){return g.players[i].name;});
@@ -2937,12 +2937,13 @@ function applyIt(){
   L.finishHand(g, {before:hadMark?null:beforeBals});
   st={}; view='main'; delete g.evPending; // 판 반영 직후엔 팝업 안 띄움. 다음 판 죽음·광팔이 체크 후 maybeShowEvent
   var ai=L.allIn(g); if (!ai.length && !RO && evDraw()) g.evPending=evPick(); if (ai.length){ render(); if(evMsg) alert(evMsg); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; }   render(); if(evMsg&&!ai.length) alert(evMsg);
+  var suhSay=suhyeonRoundSay(suhScore, suhGo, r, suhRound);
   if(suhSay) voiceSpeak(suhSay);
   return suhSay||'';
 }
-function suhyeonRoundSay(st, r){
+function suhyeonRoundSay(score, go, r, handRound){
   if(!g||!r||!window.GostopVoice||!GostopVoice.suhyeonSay) return '';
-  var idx=-1;
+  var idx=-1, names=g.players.map(function(p){ return p.name; });
   g.players.forEach(function(p,i){ if(String(p.name||'').replace(/\s/g,'')==='수현') idx=i; });
   if(idx<0) return '';
   var won=r.winner===idx, mine=null;
@@ -2952,11 +2953,14 @@ function suhyeonRoundSay(st, r){
     return row;
   });
   if(!won&&!mine) return '';
+  var netHit=(g.lastHand&&g.lastHand.nets||[]).filter(function(x){ return String(x.name||'').replace(/\s/g,'')==='수현'; })[0];
+  var sides=GostopVoice.suhyeonSides?GostopVoice.suhyeonSides({ idx:idx, round:handRound, names:names, gws:g.gws, pks:g.pks, fines:g.fines, fools:g.fools }):[];
   return GostopVoice.suhyeonSay({
     played:true, won:won, winnerName:g.players[r.winner]?g.players[r.winner].name:'',
-    score:st?st.score:null, go:st?(+st.go||0):0, ppp:g.ppp,
+    score:score, go:go||0, ppp:g.ppp,
     total:won?(r.total||0):(mine.pay||0),
-    lines:won?lines:[mine]
+    lines:won?lines:[mine],
+    sides:sides, net:netHit?netHit.amt:null
   });
 }
 

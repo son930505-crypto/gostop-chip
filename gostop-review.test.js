@@ -90,4 +90,22 @@ var jbSay = V.suhyeonSay({
 });
 assert(jbSay === '수현 3점 났어요. 점당 2천 원. 준석은 광박이라 3점 곱하기 2배, 1만 2천 원. 세훈은 3점, 6천 원. 합쳐서 1만 8천 원 땄어요.', '발표 ' + jbSay);
 
+var fee = L.newGame(['수현', '준석', '세훈', '미경'], 100000, 2000);
+[0, 1, 2, 3].forEach(function (i) { L.charge(fee, i, i + 1, 100000); });
+L.finishHand(fee, {});
+fee.seonPick = 2;
+assert(L.gwStep(fee, 1, 1).ok && L.gwStep(fee, 1, 1).ok, '준석 광팔이 2개');
+var feeRound = L.calcRound(fee, 0, { score: 3, go: 0, losers: [{ idx: 2 }, { idx: 3 }] });
+L.applyRound(fee, feeRound, 'note');
+var feeHand = L.finishHand(fee, {});
+assert(feeHand.nets[0].name === '수현' && feeHand.nets[0].amt === 8000, '수현 잔액 변화 8000 ' + feeHand.nets[0].amt);
+var feeSides = V.suhyeonSides({ idx: 0, round: feeHand.n, names: fee.players.map(function (p) { return p.name; }), gws: fee.gws, pks: fee.pks, fines: fee.fines, fools: fee.fools });
+assert(feeSides.length === 1 && feeSides[0].name === '준석' && feeSides[0].count === 2 && feeSides[0].amount === 4000 && feeSides[0].out, '광값 기록 ' + JSON.stringify(feeSides));
+var feeSaid = V.suhyeonSay({
+  played: true, won: true, score: 3, go: 0, ppp: fee.ppp, total: feeRound.total, net: feeHand.nets[0].amt,
+  lines: feeRound.lines.map(function (x) { return { name: fee.players[x.idx].name, score: x.score, mult: x.mult, pay: x.pay, raw: x.raw, parts: x.parts }; }),
+  sides: feeSides
+});
+assert(feeSaid.indexOf('점수로 두 명에게 1만 2천 원.') >= 0 && feeSaid.indexOf('준석 광팔이 2개로 4천 원 냈어요.') >= 0 && feeSaid.indexOf('그래서 최종 8천 원 땄어요.') >= 0, '발표 합계=잔액 ' + feeSaid);
+
 console.log('ok gostop-review', '피박', payOf(pi, 1).pay, '피박광박', payOf(pi, 2).pay, '잔액500', side.players[1].bal);
