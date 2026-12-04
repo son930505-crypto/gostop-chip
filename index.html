@@ -1903,6 +1903,7 @@ function renderS1(){
   initS1();
   var rp=L.roundPlayers(g, st.rest, st.dead), h=orderNote(), o=st.order, nm=function(i){return esc(g.players[i].name);};
   var gpOn=!!Object.keys(st.rest).length, last=o[o.length-1];
+  if(st.voiceGate) h+='<p class="warn" id="voicegate">'+esc(st.voiceGate)+'</p>';
   h+='<div class="box"><h2>판 시작</h2><p><b>1. 선</b></p><div class="row">';
   var lw=L.lastWinner(g);
   actList().forEach(function(i){ h+='<button class="pick small seonbtn '+(st.seon===i?'on':'')+(lw===i?' lastwin':'')+'" onclick="pickSeon('+i+')">'+nm(i)+'</button>'; });
@@ -1937,20 +1938,32 @@ function renderS1(){
   h+='<button class="b1" onclick="toS2()">다음</button><button class="b4" onclick="toCT()">총통 승 ('+(g.ctScore||10)+'점, 바로 계산)</button><button class="b4" onclick="toCT(true)">3연뻑 승 ('+L.ppeokPoints(g,3)+'점, 바로 계산)</button><button class="b4" onclick="toCT(\'n3\')">최종3뻑 승 ('+L.ppeokNPts(g,3)+'점, 바로 계산)</button><button class="b3" onclick="view=\'main\';render()">취소</button></div>';
   app.innerHTML=h;
 }
-function checkS1(ct){
-  var rp=L.roundPlayers(g, st.rest, st.dead);
-  if (ct){ // 총통: 패 돌린 직후라 광팔이 지정 전 → 죽은 사람만 빼고 4명 모두 대상 (광팔이도 승자 가능)
+function s1Gate(ct){
+  var rp=L.roundPlayers(g, st.rest||{}, st.dead||{});
+  if (ct){
     var all=actList().filter(function(i){ return !st.dead[i]; });
-    if (all.length<2){ alert('치는 사람이 2명 이상이어야 해요'); return null; }
-    if (st.w===undefined || all.indexOf(st.w)<0){ alert('이긴 사람을 골라 주세요'); return null; }
-    return all.filter(function(i){ return i!==st.w; });
+    if (all.length<2) return '치는 사람이 2명 이상이어야 해요';
+    if (st.w===undefined || all.indexOf(st.w)<0) return '이긴 사람을 골라 주세요';
+    return '';
   }
-  if (st.conflict==='seon' && !g.admin){ alert('선은 광팔이가 될 수 없어요. 선을 바꾸거나 광팔이 체크를 풀어 주세요'); return null; }
-  if (!rp.ok && !(g.admin && rp.play.length>=2)){ alert(rp.play.length>3 ? '치는 사람은 3명까지예요. 광팔이나 안 치는 사람을 골라 주세요' : '치는 사람이 2명 이상이어야 해요'); return null; }
-  if (st.w===undefined || rp.play.indexOf(st.w)<0){ alert('이긴 사람을 골라 주세요'); return null; }
-  var losers=rp.play.filter(function(i){return i!==st.w;});
-  if (!losers.length){ alert('진 사람이 없어요'); return null; }
-  return losers;
+  if (st.conflict==='seon' && !g.admin) return '선은 광팔이가 될 수 없어요. 선을 바꾸거나 광팔이 체크를 풀어 주세요';
+  if (!rp.ok && !(g.admin && rp.play.length>=2)) return rp.play.length>3 ? '치는 사람은 3명까지예요. 광팔이나 안 치는 사람을 골라 주세요' : '치는 사람이 2명 이상이어야 해요';
+  if (st.w===undefined || rp.play.indexOf(st.w)<0) return '이긴 사람을 골라 주세요';
+  var losers=rp.play.filter(function(i){ return i!==st.w; });
+  if (!losers.length) return '진 사람이 없어요';
+  return '';
+}
+function checkS1(ct){
+  var msg=s1Gate(ct); if(msg){ alert(msg); return null; }
+  if (ct) return actList().filter(function(i){ return !st.dead[i] && i!==st.w; });
+  return L.roundPlayers(g, st.rest, st.dead).play.filter(function(i){ return i!==st.w; });
+}
+function voicePreBlock(){
+  if(actList().length<4) return '';
+  var hasDead=Object.keys(st.dead||{}).some(function(k){ return st.dead[k]; });
+  var hasGp=g.gpPick!==undefined && g.gpPick!==null && String(g.gpPick)!=='';
+  if(!hasDead && !hasGp) return '죽음을 선택해야 점수 반영이 진행됩니다';
+  return '';
 }
 function toCT(pw){
   var losers=checkS1(pw===undefined); if(!losers) return;
@@ -1959,11 +1972,15 @@ function toCT(pw){
 }
 function toS2(){
   var losers=checkS1(); if(!losers) return;
+  var cont=!!st.voiceCont; st.voiceCont=false; st.voiceGate='';
   st.ct=false; st.ppw=false; st.pnw=false;
   st.score=st.score||3; st.go=st.go||0; st.shake=st.shake||0; st.bomb=st.bomb||0; st.giveup=!!st.giveup; st.lo={};
   losers.forEach(function(i){ st.lo[i]={pi:false,gwang:false,meong:false,gobak:false}; });
   if (st.voiceDraft){ var draft=st.voiceDraft; delete st.voiceDraft; applyVoiceOnS2(draft); }
   view='s2'; render();
+  if(!cont) return;
+  if(!(st.score>=3) && !g.admin){ st.voiceMiss=(st.voiceMiss||[]).concat(['점수를 못 알아들었어요']); render(); return; }
+  toS3(); if(view==='s3') voiceConfirmOpen();
 }
 // 숫자칸 + -/+ 버튼: 버튼으로 1씩 올리고 내림(최소·최대 지킴), 직접 입력도 그대로 됨(칸을 벗어나면 범위 안으로 맞춤)
 var NUMLIM={score:[1,200], go:[0,10], shake:[0,5], bomb:[0,5]};
@@ -2127,33 +2144,75 @@ var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
 function geminiSchema(){
   var S=function(t){ return {type:t}; };
-  return {type:'object', properties:{
-    winner:S('string'), score:S('integer'), go:S('integer'), shake:S('integer'), bomb:S('integer'),
-    giveup:S('boolean'), pi:S('boolean'), gwang:S('boolean'), meong:S('boolean'), gobak:S('boolean'),
-    piWho:S('string'), gwangWho:S('string'), meongWho:S('string'), gobakWho:S('string'),
-    unknown:{type:'array', items:S('string')}
+  return {type:'OBJECT', properties:{
+    winner:S('STRING'), score:S('INTEGER'), go:S('INTEGER'), shake:S('INTEGER'), bomb:S('INTEGER'),
+    giveup:S('BOOLEAN'), pi:S('BOOLEAN'), gwang:S('BOOLEAN'), meong:S('BOOLEAN'), gobak:S('BOOLEAN'),
+    piWho:S('STRING'), gwangWho:S('STRING'), meongWho:S('STRING'), gobakWho:S('STRING'),
+    dead:S('STRING'),
+    unknown:{type:'ARRAY', items:S('STRING')}
   }};
+}
+function geminiErrText(status, body){
+  var msg=''; try{ msg=(body&&body.error&&body.error.message)||''; }catch(e){}
+  msg=String(msg).replace(/AIza[0-9A-Za-z_\-]+/g,'').replace(/key=[^&\s]+/gi,'').replace(/\s+/g,' ').trim();
+  if(status===400 && /API_KEY_INVALID|API key not valid|invalid api key/i.test(msg)) return '키가 잘못됨';
+  if(status===400) return '요청 형식 오류'+(msg?' ('+msg.slice(0,40)+')':'');
+  if(status===401||status===403) return '키가 잘못됨';
+  if(status===429) return '한도 초과';
+  if(status>=500) return '서버 오류 '+status;
+  if(status) return '오류 '+status+(msg?' '+msg.slice(0,40):'');
+  return '네트워크 오류';
 }
 function geminiPrompt(text, names){
   return '고스톱 판 입력을 JSON으로만 해석해. 참가자(앞에서부터 1번): '+names.map(function(n,i){ return (i+1)+'번 '+n; }).join(', ')+'.\n'+
     '항목은 이 페이지에 있는 것만: winner(승자, 참가자 이름 또는 1번·2번 같은 번호, 없으면 빈 문자열), score(점수, 없으면 -1), go(고 횟수, 없으면 -1), shake(흔들기 횟수, 없으면 -1), bomb(폭탄 횟수, 없으면 -1), giveup(총통 포기), pi(피박), gwang(광박), meong(멍박), gobak(고박), piWho/gwangWho/meongWho/gobakWho(그 박을 당한 참가자 이름 또는 번호, 없으면 빈 문자열), unknown(알아듣지 못한 말 배열).\n'+
     '번호 호칭은 자리입니다. 1번·일번·첫번째는 첫 참가자, 2번·이번·두번째는 둘째 참가자입니다. 이름이 1번이 아니어도 "1번 승리"는 첫 참가자입니다.\n'+
+    '맨 앞에 나오는 N번이 주어이자 승자입니다. 3점·2가자·2고처럼 점수나 고 횟수 앞의 숫자는 플레이어 번호가 아닙니다. 예: "1번 2가자 3점 승리" → winner는 1번, go 2, score 3. 3점을 3번으로 읽지 마세요.\n'+
+    '죽음·죽어·죽었으면 dead에 그 사람 이름이나 N번을 넣으세요. 예: "2번 죽음" → dead는 2번, winner는 빈 문자열. 승자와 죽음이 같이 있으면 승자는 맨 앞 N번, dead는 죽음 옆 사람입니다.\n'+
     '자유로운 말투도 이해해. 예: "철수가 이고하고 피박 씌워서 다섯 점 났어" → winner 철수, go 2, pi true, score 5.\n'+
     '이 모임은 고가 영어 go라서 말하면 벌금이 있다. 그래서 고가 들어간 말을 가자로 바꿔 말한다. 고가 들어간 다른 말도 같은 식으로 바뀔 수 있다.\n'+
     '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n'+
     '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n말한 문장:\n'+text;
 }
 function geminiParse(text, names, key){
+  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, 12000):null;
   var url='https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key);
-  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl?ctrl.signal:undefined,body:JSON.stringify({
     contents:[{role:'user',parts:[{text:geminiPrompt(text,names)}]}],
-    generationConfig:{responseMimeType:'application/json',responseSchema:geminiSchema()}
-  })}).then(function(r){ if(!r.ok) throw new Error('gemini'); return r.json(); }).then(function(data){
-    var t=data.candidates[0].content.parts[0].text;
+    generationConfig:{responseMimeType:'application/json',responseSchema:geminiSchema(),thinkingConfig:{thinkingBudget:0}}
+  })}).then(function(r){
+    if(timer) clearTimeout(timer);
+    if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){ var err=new Error('gemini'); err.reason=geminiErrText(r.status, body); throw err; });
+    return r.json();
+  }).then(function(data){
+    var parts=((data.candidates||[])[0]&&data.candidates[0].content&&data.candidates[0].content.parts)||[];
+    var t='';
+    for(var i=parts.length-1;i>=0;i--){ if(parts[i]&&parts[i].text&&!parts[i].thought){ t=parts[i].text; break; } }
+    if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
     return JSON.parse(t);
+  }).catch(function(e){
+    if(timer) clearTimeout(timer);
+    if(e&&e.reason) throw e;
+    var err=new Error('gemini');
+    err.reason=(e&&e.name==='AbortError')?'시간 초과':(e instanceof SyntaxError?'응답 형식 오류':'네트워크 오류');
+    throw err;
   });
 }
+function testGeminiKey(){
+  var key=geminiKey(), el=$('keytestmsg');
+  if(!key){ if(el) el.textContent='키가 없어요'; return; }
+  if(el) el.textContent='확인 중…';
+  geminiParse('테스트', ['철수','영희'], key).then(function(){ if($('keytestmsg')) $('keytestmsg').textContent='키가 됩니다'; }).catch(function(e){ if($('keytestmsg')) $('keytestmsg').textContent=e&&e.reason?e.reason:'실패'; });
+}
 function voiceUseParsed(text, parsed, note, asMiss){
+  if(window.GostopVoice&&g&&text){
+    var rule=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
+    if(rule.seatWinner&&rule.winnerIndex>=0){ parsed.winnerIndex=rule.winnerIndex; parsed.winner=rule.winner; }
+    if(rule.score!==null) parsed.score=rule.score;
+    if(rule.go!==null) parsed.go=rule.go;
+    if(rule.deadIndexes&&rule.deadIndexes.length) parsed.deadIndexes=rule.deadIndexes.slice();
+  }
   var whole=!!(st&&st.voiceWhole);
   st.voiceHeard=text;
   st.voiceApplied=(parsed.applied||[]).slice();
@@ -2174,38 +2233,51 @@ function voiceHandReady(){
   if(st.w===undefined || rp.play.indexOf(st.w)<0) return false;
   return rp.play.filter(function(i){ return i!==st.w; }).length>0;
 }
+function voiceHold(msg){
+  st.voiceGate=msg;
+  st.voiceMiss=(st.voiceMiss||[]).concat([msg]);
+  view='s1';
+  render();
+  voiceSpeak(msg);
+}
+function voiceApplySpokenDead(idxs){
+  var note='';
+  (idxs||[]).forEach(function(i){
+    if((g.deadPick||{})[i]) return;
+    var r=L.setDead(g, i, true);
+    if(!r.ok && r.msg) note=r.msg;
+  });
+  seatApply();
+  return note;
+}
 function voiceOpenHand(parsed){
   if(actList().length<2){
     st.voiceMiss=(st.voiceMiss||[]).concat(['잔액 있는 사람이 2명 이상이어야 해요']);
     render();
+    voiceSpeak('잔액 있는 사람이 2명 이상이어야 해요');
     return;
   }
   var keep={voiceHeard:st.voiceHeard, voiceApplied:(st.voiceApplied||[]).slice(), voiceMiss:(st.voiceMiss||[]).slice(), voiceKeyEdit:st.voiceKeyEdit};
   st={voiceHeard:keep.voiceHeard, voiceApplied:keep.voiceApplied, voiceMiss:keep.voiceMiss, voiceKeyEdit:keep.voiceKeyEdit};
   view='s1';
   initS1();
+  if(parsed.deadIndexes&&parsed.deadIndexes.length){
+    var deadNote=voiceApplySpokenDead(parsed.deadIndexes);
+    if(deadNote) st.voiceMiss=st.voiceMiss.concat([deadNote]);
+  }
+  st.voiceDraft=parsed;
+  st.voiceCont=!!(parsed.score>=3 || g.admin);
   if(!(parsed.winnerIndex>=0) || actList().indexOf(parsed.winnerIndex)<0){
-    st.voiceMiss=st.voiceMiss.concat(['승자를 못 알아들었어요. 이긴 사람을 골라 주세요']);
-    render();
+    voiceHold('승자를 못 알아들었어요. 이긴 사람을 골라 주세요');
     return;
   }
   st.w=parsed.winnerIndex;
   seatApply();
-  if(st.w===undefined || !voiceHandReady()){
-    st.voiceMiss=st.voiceMiss.concat(['광팔이·죽음을 먼저 정해 주세요']);
-    render();
-    return;
-  }
-  st.voiceDraft=parsed;
+  var pre=voicePreBlock();
+  if(pre){ voiceHold(pre); return; }
+  var gate=s1Gate();
+  if(gate){ voiceHold(gate); return; }
   toS2();
-  if(view!=='s2') return;
-  if(!(parsed.score>=3) && !g.admin){
-    st.voiceMiss=(st.voiceMiss||[]).concat([parsed.score===null?'점수를 못 알아들었어요':'점수는 3점부터예요']);
-    render();
-    return;
-  }
-  toS3();
-  if(view==='s3') voiceConfirmOpen();
 }
 function voiceUseParser(text, why){
   if(!window.GostopVoice||!g) return;
@@ -2223,7 +2295,7 @@ function voiceFromSpeech(text, whole){
   geminiParse(text, names, key).then(function(json){
     var parsed=window.GostopVoice.aiJsonToVoice(json, names);
     voiceUseParsed(text, parsed, 'AI로 채웠어요', false);
-  }).catch(function(){ voiceUseParser(text,'AI 호출에 실패해 규칙으로 채웠어요'); });
+  }).catch(function(e){ voiceUseParser(text,'AI 호출에 실패해 규칙으로 채웠어요'+(e&&e.reason?' ('+e.reason+')':'')); });
 }
 function voiceApplyText(text){ voiceFromSpeech(text); }
 function saveGeminiKey(id){
@@ -2485,7 +2557,8 @@ function renderSet(){
    '<p>Gemini API 키. <a id="geminilink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">키 받는 곳</a></p>'+
    '<p class="note" id="keylocal">키는 이 기기에만 저장돼요.</p>'+
    '<input id="gkey" type="password" autocomplete="off" placeholder="API 키" value="'+esc(geminiKey())+'">'+
-   '<div class="row"><button type="button" class="b2" id="keysave" onclick="saveGeminiKey()">키 저장</button><button type="button" class="b3" id="keydel" onclick="clearGeminiKey()">키 삭제</button></div>'+
+   '<div class="row"><button type="button" class="b2" id="keysave" onclick="saveGeminiKey()">키 저장</button><button type="button" class="b3" id="keydel" onclick="clearGeminiKey()">키 삭제</button><button type="button" class="b3" id="keytest" onclick="testGeminiKey()">키 테스트</button></div>'+
+   '<p id="keytestmsg" class="note"></p>'+
    (geminiKey()?'<p id="keyon">이 기기에 키가 저장되어 있어요.</p>':'<p id="keyoff">키가 없으면 말한 문장은 규칙으로 채워요.</p>')+
    '<button class="b2" onclick="saveSet()">저장</button>'+
    '<button class="b3" onclick="st.hid=0;view=\'hist\';render()">지난 정산 기록 보기</button>'+
