@@ -410,5 +410,23 @@ var verrPage = require('fs').readFileSync(require('path').join(__dirname, 'index
 assert(verrPage.indexOf('id="verrbtn"') >= 0 && verrPage.indexOf('음성인식 오류기록') >= 0, '탭');
 assert(verrPage.indexOf('전체 복사') >= 0 && verrPage.indexOf('navigator.share') >= 0 && verrPage.indexOf('기록 지우기') >= 0 && verrPage.indexOf("confirm('음성인식 오류기록을 모두 지울까요?')") >= 0, '복사·지우기');
 assert(verrPage.indexOf('gostop_voice_err_v1') >= 0 && verrPage.indexOf('GostopVoice.addVoiceError') >= 0, '저장은 추가 함수만');
+var verrBody = V.voiceErrPayload({
+  id: 'x', heard: '미경 3점', alts: ['미경 3점', '미경 삼점'], summary: '점수 · 승자 미경',
+  missed: ['없는 이름'], unknown: ['세훈'], ambiguous: ['계산하기'], screen: '점수 입력', t: 1000, applied: false,
+  command: '점수', cancel: true, bal: 56000, pay: 12000, amount: 4000, money: '12,000원'
+}, '20261204a');
+assert(Object.keys(verrBody).sort().join(',') === 'alts,ambiguous,applied,heard,missed,screen,summary,t,unknown,version', Object.keys(verrBody).join(','));
+assert(verrBody.version === '20261204a' && verrBody.applied === false && verrBody.heard === '미경 3점', '전송 본문');
+assert(JSON.stringify(verrBody).indexOf('56000') < 0 && JSON.stringify(verrBody).indexOf('12000') < 0 && JSON.stringify(verrBody).indexOf('원') < 0 && verrBody.bal === undefined, '금액 없음');
+var verrSent = V.addVoiceError([], { id: 's', t: 1, failed: true, heard: 'a', summary: '실패', screen: '메인' });
+assert(verrSent[0].sent === false, '새 기록은 미전송');
+verrSent[0].sent = true;
+var verrSame = V.addVoiceError(verrSent, { id: 's', t: 1, failed: true, heard: 'a', summary: '실패', screen: '메인' });
+assert(verrSame[0].sent === true, '같은 내용이면 전송 표시 유지');
+var verrAgain = V.addVoiceError(verrSame, { id: 's', t: 1, failed: true, heard: 'a', summary: '실패', screen: '메인', applied: true, edited: true });
+assert(verrAgain[0].sent === false && verrAgain[0].applied === true, '바뀌면 다시 미전송');
+assert(V.VOICE_ERR_URL === 'https://ntfy.sh/gostop-voicelog-d2190cb839099977', '전송 주소');
+assert(verrPage.indexOf("fetch('https://ntfy.sh/gostop-voicelog-d2190cb839099977', {method:'POST', body:body})") >= 0, '헤더 없이 POST');
+assert(verrPage.indexOf('자동 전송') >= 0 && verrPage.indexOf('미전송') >= 0 && verrPage.indexOf("!=='0'") >= 0, '전송 토글 기본 켜짐');
 
 console.log('ok gostop-voice');

@@ -2072,9 +2072,49 @@ function voiceScreenName(){
 }
 function voiceErrKey(){ return (window.GostopVoice&&GostopVoice.VOICE_ERR_KEY)||'gostop_voice_err_v1'; }
 function voiceErrLoad(){ try{ var a=JSON.parse(localStorage.getItem(voiceErrKey())); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function voiceErrSendOn(){
+  try{ return localStorage.getItem(GostopVoice.VOICE_ERR_SEND_KEY)!=='0'; }catch(e){ return true; }
+}
+function voicePageVersion(){
+  var m=document.querySelector('meta[name="gostop-build"]');
+  if(m&&m.content) return m.content;
+  return (typeof APP_BUILD!=='undefined'&&APP_BUILD)||'';
+}
+function voiceErrMarkSent(id, stamp){
+  var list=voiceErrLoad(), changed=false;
+  list.forEach(function(row){
+    if(row&&row.id===id&&GostopVoice.voiceErrSendKey(row)===stamp){ row.sent=true; changed=true; }
+  });
+  if(!changed) return;
+  try{ localStorage.setItem(voiceErrKey(), JSON.stringify(list)); }catch(e){}
+  if(view==='verr') render();
+}
+function voiceErrFlush(){
+  try{
+    if(!voiceErrSendOn()||!window.GostopVoice||!GostopVoice.voiceErrPayload) return;
+    if(typeof navigator!=='undefined'&&navigator.onLine===false) return;
+    voiceErrLoad().forEach(function(row){
+      if(!row||row.sent) return;
+      var stamp=GostopVoice.voiceErrSendKey(row);
+      var body=JSON.stringify(GostopVoice.voiceErrPayload(row, voicePageVersion()));
+      try{
+        fetch('https://ntfy.sh/gostop-voicelog-d2190cb839099977', {method:'POST', body:body}).then(function(res){
+          if(!res||!res.ok) return;
+          voiceErrMarkSent(row.id, stamp);
+        }).catch(function(){});
+      }catch(e){}
+    });
+  }catch(e){}
+}
+function voiceErrSetSend(on){
+  try{ localStorage.setItem(GostopVoice.VOICE_ERR_SEND_KEY, on?'1':'0'); }catch(e){}
+  if(on) voiceErrFlush();
+  if(view==='verr') render();
+}
 function voiceErrAdd(raw){
   if(!window.GostopVoice||!GostopVoice.addVoiceError||!raw) return;
   try{ localStorage.setItem(voiceErrKey(), JSON.stringify(GostopVoice.addVoiceError(voiceErrLoad(), raw))); }catch(e){}
+  voiceErrFlush();
 }
 var voiceCue=null;
 function voiceDraftNow(){
@@ -3077,7 +3117,11 @@ function suhyeonRoundSay(score, go, r, handRound){
 
 function renderVerr(){
   var list=voiceErrLoad();
-  var h='<div class="box" id="verrbox"><h2>음성인식 오류기록</h2><p class="note">이 폰에만 '+list.length+'건 저장해요. 게임 기록과 따로이고, 밖으로 보내지 않아요. 최대 300건, 최신이 위입니다.</p>';
+  var sendOn=voiceErrSendOn();
+  var unsent=list.filter(function(row){ return row&&!row.sent; }).length;
+  var h='<div class="box" id="verrbox"><h2>음성인식 오류기록</h2><p class="note">이 폰에 '+list.length+'건 저장해요. 게임 돈 기록과는 따로입니다. 자동 전송은 들린 말과 인식 결과만 보내고, 잔액·금액은 보내지 않아요. 최대 300건, 최신이 위입니다.</p>';
+  h+='<label class="ck" id="verrsendlabel"><input type="checkbox" id="verrsend" '+(sendOn?'checked':'')+' onchange="voiceErrSetSend(this.checked)">자동 전송 '+(sendOn?'켜짐':'꺼짐')+'</label>';
+  if(unsent) h+='<p class="note" id="verrunsent">미전송 '+unsent+'건'+((typeof navigator!=='undefined'&&navigator.onLine===false)?' (오프라인)':'')+'</p>';
   h+='<button type="button" class="b2" id="verrcopy" onclick="voiceErrCopy()">전체 복사</button>';
   h+='<button type="button" class="b3" id="verrclear" onclick="voiceErrClear()">기록 지우기</button>';
   h+='<button type="button" class="b3" onclick="view=\'main\';render()">돌아가기</button>';
@@ -3088,6 +3132,7 @@ function renderVerr(){
     if(row.cancel) tail+=' · 확인 취소';
     if(row.edited) tail+=' · 수정';
     if(row.failed) tail+=' · 실패';
+    if(!row.sent) tail+=' · 미전송';
     h+='<div class="log" id="verr'+i+'"><b>'+esc(when)+'</b> · '+esc(row.screen||'')+' · '+esc(row.command||'')+'<br>들은 말: '+esc(row.heard||'(없음)');
     if(row.alts&&row.alts.length>1) h+='<br>후보: '+esc(row.alts.join(' | '));
     h+='<br>요약: '+esc(row.summary||'')+'<br>못 알아들음: '+esc((row.missed||[]).join(' · '));

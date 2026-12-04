@@ -1136,8 +1136,39 @@
     if (parsed.applied && parsed.applied.length) bits.push(parsed.applied.join(', '));
     return bits.join(' · ');
   }
-  // 오류 기록은 여기서만 쌓는다. 외부로 보내지 않는다.
-  // 나중에 전송 URL을 붙일 때는 이 함수에서 row를 보내면 된다.
+  var VOICE_ERR_URL = 'https://ntfy.sh/gostop-voicelog-d2190cb839099977';
+  var VOICE_ERR_SEND_KEY = 'gostop_voice_err_send';
+  function voiceErrSendKey(row) {
+    row = row || {};
+    return JSON.stringify({
+      heard: String(row.heard || ''),
+      alts: voiceErrList(row.alts),
+      summary: String(row.summary || ''),
+      missed: voiceErrList(row.missed),
+      unknown: voiceErrList(row.unknown),
+      ambiguous: voiceErrList(row.ambiguous),
+      screen: String(row.screen || ''),
+      t: row.t || 0,
+      applied: !!row.applied
+    });
+  }
+  // 전송 본문. 들린 말·인식 결과·못 알아들은 항목·화면·시각·반영 여부·페이지 버전만.
+  function voiceErrPayload(row, version) {
+    row = row || {};
+    return {
+      heard: String(row.heard || ''),
+      alts: voiceErrList(row.alts),
+      summary: String(row.summary || ''),
+      missed: voiceErrList(row.missed),
+      unknown: voiceErrList(row.unknown),
+      ambiguous: voiceErrList(row.ambiguous),
+      screen: String(row.screen || ''),
+      t: row.t || 0,
+      applied: !!row.applied,
+      version: String(version || '')
+    };
+  }
+  // 오류 기록은 여기서만 쌓는다. 네트워크는 페이지의 voiceErrAdd가 이어서 보낸다.
   function addVoiceError(list, raw) {
     list = Array.isArray(list) ? list.slice() : [];
     if (!voiceErrWorth(raw)) return list;
@@ -1147,8 +1178,10 @@
     for (i = 0; i < list.length; i++) if (list[i] && list[i].id === row.id) { at = i; break; }
     if (at >= 0) {
       row.t = list[at].t || row.t;
+      row.sent = !!(list[at].sent && voiceErrSendKey(list[at]) === voiceErrSendKey(row));
       list[at] = row;
     } else {
+      row.sent = false;
       list.unshift(row);
       if (list.length > VOICE_ERR_MAX) list.length = VOICE_ERR_MAX;
     }
@@ -1176,7 +1209,7 @@
     }).join('\n\n');
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX };
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
