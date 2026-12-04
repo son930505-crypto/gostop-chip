@@ -305,7 +305,7 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261205b') >= 0 && page.indexOf('name="gostop-build" content="20261205b"') >= 0 && page.indexOf("var APP_BUILD='20261205b'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205c') >= 0 && page.indexOf('name="gostop-build" content="20261205c"') >= 0 && page.indexOf("var APP_BUILD='20261205c'") >= 0, '음성 스크립트 버전');
 assert(page.indexOf("GEMINI_MODEL='gemini-2.5-flash'") < 0 && page.indexOf('geminiRunModels') >= 0 && page.indexOf('gostop_gemini_model') >= 0, '모델은 후보를 순서대로');
 assert(V.GEMINI_MODELS.join(',') === 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash-lite', '모델 후보');
 assert(V.geminiModelOrder('').join(',') === V.GEMINI_MODELS.join(','), '기억 없으면 기본 순서');

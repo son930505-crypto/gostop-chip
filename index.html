@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="gostop-build" content="20261205b">
+<meta name="gostop-build" content="20261205c">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -1366,7 +1366,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js?v=20261205b"></script>
+<script src="gostop-voice.js?v=20261205c"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -3130,13 +3130,19 @@ function suhyeonRoundSay(score, go, r, handRound){
   });
   if(!won&&!mine) return '';
   var netHit=(g.lastHand&&g.lastHand.nets||[]).filter(function(x){ return String(x.name||'').replace(/\s/g,'')==='수현'; })[0];
-  var sides=GostopVoice.suhyeonSides?GostopVoice.suhyeonSides({ idx:idx, round:handRound, names:names, gws:g.gws, pks:g.pks, fines:g.fines, fools:g.fools }):[];
+  var allSides=GostopVoice.suhyeonSides?GostopVoice.suhyeonSides({ idx:idx, round:handRound, names:names, gws:g.gws, pks:g.pks, fines:g.fines, fools:g.fools }):[];
+  var fineAmt=0, sides=[];
+  allSides.forEach(function(s){
+    if(s.kind==='fine') fineAmt += s.out ? -(+s.amount||0) : (+s.amount||0);
+    else sides.push(s);
+  });
+  var net=netHit?netHit.amt-fineAmt:null;
   return GostopVoice.suhyeonSay({
     played:true, won:won, winnerName:g.players[r.winner]?g.players[r.winner].name:'',
     score:score, go:go||0, ppp:g.ppp,
     total:won?(r.total||0):(mine.pay||0),
     lines:won?lines:[mine],
-    sides:sides, net:netHit?netHit.amt:null
+    sides:sides, net:net
   });
 }
 
@@ -3331,7 +3337,7 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
-var APP_BUILD='20261205b';
+var APP_BUILD='20261205c';
 function freshHold(){
   if(RO) return true;
   if(view==='s1'||view==='s2'||view==='s3') return true;
