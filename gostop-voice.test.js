@@ -94,4 +94,34 @@ assert(deadOnly.deadIndexes.length === 1 && deadOnly.deadIndexes[0] === 1 && dea
 var deadWin = V.parseVoiceScore('1번 승리 2번 죽음 5점', ['1번', '2번', '3번', '4번']);
 assert(deadWin.winnerIndex === 0 && deadWin.deadIndexes[0] === 1 && deadWin.score === 5, '승자와 죽음 ' + JSON.stringify(deadWin));
 
+var names4 = ['1번', '2번', '3번', '4번'];
+function cmd(s, names) {
+  var c = V.parseVoiceCommand(s, names || names4);
+  assert(c, '명령 없음 ' + s);
+  return c;
+}
+var c1 = cmd('1번 첫뻑');
+assert(c1.kind === 'cheot' && c1.whoIndex === 0, '첫뻑 앞 ' + JSON.stringify(c1));
+var c2 = cmd('첫뻑 1번');
+assert(c2.kind === 'cheot' && c2.whoIndex === 0, '첫뻑 뒤');
+var c3 = cmd('2번 2연뻑');
+assert(c3.kind === 'yeon2' && c3.whoIndex === 1, '2연뻑 ' + JSON.stringify(c3));
+var c4 = cmd('최종3뻑 3번');
+assert(c4.kind === 'final3' && c4.whoIndex === 2, '최종3뻑');
+var c5 = cmd('벌금 2번 세번');
+assert(c5.kind === 'fine' && c5.whoIndex === 1 && c5.count === 3, '벌금 세번 ' + JSON.stringify(c5));
+var c6 = cmd('1번 벌금 두번');
+assert(c6.kind === 'fine' && c6.whoIndex === 0 && c6.count === 2, '벌금 두번');
+var c7 = cmd('멍청이 3번 두번');
+assert(c7.kind === 'fool' && c7.whoIndex === 2 && c7.count === 2, '멍청이 ' + JSON.stringify(c7));
+var c8 = cmd('광팔이죽음 4번');
+assert(c8.kind === 'gpdead' && c8.whoIndex === 3, '광팔이죽음');
+var c9 = cmd('2번 죽음');
+assert(c9.kind === 'dead' && c9.whoIndex === 1, '죽음');
+var c10 = cmd('벌금 철수 세번', ['철수', '영희']);
+assert(c10.kind === 'fine' && c10.whoIndex === 0 && c10.count === 3, '이름 벌금');
+assert(V.parseVoiceCommand('1번 2가자 3점 승리', names4) === null, '점수 문장은 명령 아님');
+var aiItem = V.aiJsonToVoice({ command: 'fine', commandWho: '2번', commandCount: 3, winner: '', score: -1, go: -1 }, names4);
+assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount === 3, 'AI 벌금 ' + JSON.stringify(aiItem));
+
 console.log('ok gostop-voice');

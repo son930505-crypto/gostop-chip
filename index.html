@@ -1532,7 +1532,7 @@ function RULES(){
 }
 
 function render(){
-  if (view !== 's3') voiceConfirmCleanup();
+  if (view !== 's3' && !(st && st.voiceItem)) voiceConfirmCleanup();
   if (RO) return renderRO();
   try{ hBtns(); }catch(e){}
   var m=$('mult');
@@ -1541,6 +1541,7 @@ function render(){
   if (!g) return renderSetup();
   if (view==='main') L.syncPpp(g, Date.now());
   ({share:renderShare, main:renderMain, s1:renderS1, s2:renderS2, s3:renderS3, log:renderLog, chg:renderChg, fine:renderFine, pk:renderPk, evh:renderEvh, end:renderEnd, set:renderSet, void:renderVoid})[view]();
+  if (st && st.voiceAsk && view!=='s3' && app) app.insertAdjacentHTML('afterbegin', voiceAskHtml());
   save();
 }
 
@@ -2149,6 +2150,7 @@ function geminiSchema(){
     giveup:S('BOOLEAN'), pi:S('BOOLEAN'), gwang:S('BOOLEAN'), meong:S('BOOLEAN'), gobak:S('BOOLEAN'),
     piWho:S('STRING'), gwangWho:S('STRING'), meongWho:S('STRING'), gobakWho:S('STRING'),
     dead:S('STRING'),
+    command:S('STRING'), commandWho:S('STRING'), commandCount:S('INTEGER'),
     unknown:{type:'ARRAY', items:S('STRING')}
   }};
 }
@@ -2172,7 +2174,9 @@ function geminiPrompt(text, names){
     '자유로운 말투도 이해해. 예: "철수가 이고하고 피박 씌워서 다섯 점 났어" → winner 철수, go 2, pi true, score 5.\n'+
     '이 모임은 고가 영어 go라서 말하면 벌금이 있다. 그래서 고가 들어간 말을 가자로 바꿔 말한다. 고가 들어간 다른 말도 같은 식으로 바뀔 수 있다.\n'+
     '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n'+
-    '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n말한 문장:\n'+text;
+    '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n'+
+    '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, cheot, yeon2, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이는 commandCount에 횟수를 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n'+
+    '죽음=dead, 광팔이죽음=gpdead, 첫뻑=cheot, 2연뻑=yeon2, 최종3뻑=final3, 벌금=fine, 멍청이=fool. 예: "벌금 2번 세번" → command fine, commandWho 2번, commandCount 3. "1번 첫뻑"과 "첫뻑 1번"은 모두 cheot, commandWho 1번. "멍청이 3번 두번" → fool, 3번, 2. 한·두·세·하나·둘·셋도 횟수입니다.\n말한 문장:\n'+text;
 }
 function geminiParse(text, names, key){
   var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
@@ -2206,6 +2210,14 @@ function testGeminiKey(){
   geminiParse('테스트', ['철수','영희'], key).then(function(){ if($('keytestmsg')) $('keytestmsg').textContent='키가 됩니다'; }).catch(function(e){ if($('keytestmsg')) $('keytestmsg').textContent=e&&e.reason?e.reason:'실패'; });
 }
 function voiceUseParsed(text, parsed, note, asMiss){
+  if(window.GostopVoice&&g&&text){
+    var names=(g.players||[]).map(function(p){ return p.name; });
+    var cmd=window.GostopVoice.parseVoiceCommand(text, names);
+    if((!cmd||!cmd.kind) && parsed && parsed.itemKind && !/점|승리|이겼/.test(String(text).replace(/\s/g,''))){
+      cmd={kind:parsed.itemKind, whoIndex:parsed.itemWho, count:parsed.itemCount>0?parsed.itemCount:1, heard:text};
+    }
+    if(cmd&&cmd.kind){ voiceOfferItem(cmd); return; }
+  }
   if(window.GostopVoice&&g&&text){
     var rule=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
     if(rule.seatWinner&&rule.winnerIndex>=0){ parsed.winnerIndex=rule.winnerIndex; parsed.winner=rule.winner; }
@@ -2368,9 +2380,11 @@ function curRes(){
     gwangs:[] }); // 광값은 카드·판 끝 화면 +/-에서 이미 정산 (이중 정산 안 함)
 }
 function voiceAskHtml(){
-  if(!st||!st.voiceAsk||view!=='s3') return '';
+  if(!st||!st.voiceAsk) return '';
+  if(view!=='s3' && !st.voiceItem) return '';
   var hint=st.voiceConfirm?'말로 반영해·응·네, 또는 아니·취소·다시. 버튼도 돼요.':(st.voiceConfirmNote||'버튼으로 정해 주세요');
-  return '<div class="box" id="voiceconfirm"><h2 id="voiceask">이대로 점수를 반영할까요?</h2><p id="voiceaskhint">'+esc(hint)+'</p>'+
+  var title=st.voiceAskText||'이대로 점수를 반영할까요?';
+  return '<div class="box" id="voiceconfirm"><h2 id="voiceask">'+esc(title)+'</h2><p id="voiceaskhint">'+esc(hint)+'</p>'+
     '<div class="row"><button type="button" class="b1" id="voiceyes" onclick="voiceConfirmYes()">반영</button><button type="button" class="b3" id="voiceno" onclick="voiceConfirmNo()">취소</button></div></div>';
 }
 function voiceSpeak(text){
@@ -2401,7 +2415,7 @@ function voiceConfirmTimeout(){
   st.voiceConfirmNote='말이 없어서 버튼으로 정해 주세요';
   confirmOnly=false;
   if(confirmRec){ var rec=confirmRec; confirmRec=null; try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
-  if(view==='s3') render();
+  if(view==='s3' || (st&&st.voiceItem)) render();
 }
 function voiceConfirmListen(){
   if(wakeRec||confirmRec||!st||!st.voiceConfirm) return;
@@ -2434,7 +2448,8 @@ function voiceConfirmOpen(){
   voiceConfirmListen();
 }
 function voiceConfirmHeard(text){
-  if(!st||!st.voiceConfirm||view!=='s3'||!window.GostopVoice) return;
+  if(!st||!st.voiceConfirm||!window.GostopVoice) return;
+  if(view!=='s3' && !st.voiceItem) return;
   var j=window.GostopVoice.judgeVoiceConfirm(text);
   if(j==='yes') return voiceConfirmYes();
   if(j==='no') return voiceConfirmNo();
@@ -2443,18 +2458,119 @@ function voiceConfirmHeard(text){
   render();
 }
 function voiceConfirmYes(){
+  if(st&&st.voiceItem){
+    var act=st.voiceItemAct;
+    st.voiceItem=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceItemAct=null;
+    voiceConfirmCleanup();
+    voiceItemRun(act);
+    return;
+  }
   if(view!=='s3') return;
   if(st){ st.voiceAsk=false; st.voiceConfirm=false; }
   voiceConfirmCleanup();
   applyIt();
 }
 function voiceConfirmNo(){
+  var item=st&&st.voiceItem;
   if(st){
-    st.voiceAsk=false; st.voiceConfirm=false;
-    st.voiceMiss=['적용하지 않았어요. 뒤로 가서 고치거나, 이대로 반영을 누르세요'];
+    st.voiceAsk=false; st.voiceConfirm=false; st.voiceItem=false; st.voiceAskText=''; st.voiceItemAct=null;
+    st.voiceMiss=[item?'적용하지 않았어요.':'적용하지 않았어요. 뒤로 가서 고치거나, 이대로 반영을 누르세요'];
   }
   voiceConfirmCleanup();
-  if(view==='s3') render();
+  render();
+}
+var VOICE_ITEM_NAME={dead:'죽음', gpdead:'광팔이 죽음', cheot:'첫뻑', yeon2:'2연뻑', final3:'최종3뻑', fine:'벌금', fool:'멍청이'};
+function voiceItemBlock(cmd){
+  if(!cmd||!(cmd.whoIndex>=0)||!g.players[cmd.whoIndex]) return '누구인지 말해 주세요';
+  var i=cmd.whoIndex, p=g.players[i];
+  if(cmd.kind==='cheot'||cmd.kind==='yeon2'||cmd.kind==='final3'){
+    var sit={}, active=[];
+    Object.keys(g.deadPick||{}).forEach(function(k){ if(g.deadPick[k]) sit[+k]=1; });
+    if(g.gpPick!==undefined && g.gpPick!==null && String(g.gpPick)!=='') sit[+g.gpPick]=1;
+    g.players.forEach(function(x,j){ if(L.live(g,j) && !sit[j]) active.push(j); });
+    if(active.length!==3 || active.indexOf(i)<0) return '죽음을 선택 후 체크해주세요';
+    if((g.deadPick||{})[i]) return p.name+' 님은 죽음이라 뻑을 먹을 수 없어요';
+    if(g.gpPick===i) return p.name+' 님은 광팔이라 뻑을 먹을 수 없어요';
+  }
+  if(cmd.kind==='fine'||cmd.kind==='fool'){
+    if(!L.live(g,i)&&!g.admin) return p.name+' 님은 잔액이 0원이라 낼 수 없어요';
+    if(!g.players.some(function(x,j){ return j!==i && L.live(g,j); })) return '받을 사람이 없어요';
+  }
+  if(cmd.kind==='gpdead' && actList().length<4 && g.gwangpal!==false && !g.admin) return '광팔이는 잔액 있는 사람이 4명 이상일 때만 할 수 있어요';
+  if(cmd.kind==='dead' && (g.prevDead||{})[i] && !g.admin) return p.name+' 님은 직전 판에 죽었어요. 연속으로 죽을 수 없어요';
+  return '';
+}
+function voiceItemSay(msg){
+  st.voiceMiss=[msg]; st.voiceApplied=[]; st.voiceAsk=false; st.voiceItem=false;
+  render(); voiceSpeak(msg);
+}
+function voiceReachPk(i, target){
+  function lab(){ return pkLabel(i); }
+  if(target==='cheot'){
+    if(lab()==='첫뻑') return {ok:true};
+    if((g.pkPick||{})[i]||((g.pkDone||{})[i]||[]).length) return {ok:false, msg:'이미 뻑이 있어서 첫뻑만 다시 맞출 수 없어요'};
+    return L.pkMark(g,i,1);
+  }
+  if(target==='yeon2'){
+    if(lab()==='2연뻑') return {ok:true};
+    if(((g.pkDone||{})[i]||[]).length) return {ok:false, msg:'이미 따로 뻑이 있어서 2연뻑으로 맞출 수 없어요'};
+    var g2=0, r2;
+    while(lab()!=='2연뻑' && g2++<3){ r2=L.pkMark(g,i,1); if(!r2.ok) return r2; }
+    return lab()==='2연뻑'?{ok:true}:{ok:false, msg:'2연뻑으로 맞추지 못했어요'};
+  }
+  if(target==='final3'){
+    if(lab()==='최종3뻑') return {ok:true};
+    var g3=0, r3;
+    while(lab()!=='최종3뻑' && g3++<6){
+      var cur=(g.pkPick||{})[i]||0;
+      r3=L.pkMark(g,i,1,!!cur);
+      if(!r3.ok) return r3;
+    }
+    return lab()==='최종3뻑'?{ok:true}:{ok:false, msg:'최종3뻑으로 맞추지 못했어요'};
+  }
+  return {ok:false, msg:'없는 명령이에요'};
+}
+function voiceItemRun(act){
+  if(!act||!g) return;
+  var block=voiceItemBlock(act);
+  if(block) return voiceItemSay(block);
+  var i=act.whoIndex, n=act.count||1, p=g.players[i], r={ok:true};
+  snap();
+  if(act.kind==='dead'){
+    if((g.deadPick||{})[i]) r={ok:false, msg:p.name+' 님은 이미 죽음이에요'};
+    else r=L.setDead(g,i,true);
+  } else if(act.kind==='gpdead'){
+    r=L.gpDead(g,i,true);
+    if(r&&r.already) r={ok:false, msg:p.name+' 님은 이미 광팔이 죽음이에요'};
+  } else if(act.kind==='fine'){
+    for(var k=0;k<n;k++){
+      var pv=L.finePreview(g,i,'fine');
+      if(!pv.to.length){ r={ok:false, msg:'벌금을 받을 사람이 없어요'}; break; }
+      L.fine(g,i,'fine');
+    }
+  } else if(act.kind==='fool'){
+    for(var f=0;f<n;f++){ var fr=L.foolStep(g,i,1); if(!fr.ok){ r=fr; break; } }
+  } else r=voiceReachPk(i, act.kind);
+  if(!r.ok) return voiceItemSay(r.msg||'적용할 수 없어요');
+  if(act.kind==='dead'||act.kind==='gpdead'){ try{ maybeShowEvent(); }catch(e){} }
+  st={pkMsg:(act.askText||'').replace(' 반영할까요?',' 반영했어요')|| (p.name+' 반영했어요')};
+  render();
+}
+function voiceOfferItem(cmd){
+  if(!g||!cmd) return;
+  st.voiceHeard=cmd.heard||''; st.voiceApplied=[]; st.voiceMiss=[];
+  var block=voiceItemBlock(cmd);
+  if(block) return voiceItemSay(block);
+  var nm=g.players[cmd.whoIndex].name;
+  var title=VOICE_ITEM_NAME[cmd.kind]||cmd.kind;
+  var q=nm+' '+title+((cmd.kind==='fine'||cmd.kind==='fool')?' '+(cmd.count||1)+'회':'')+' 반영할까요?';
+  st.voiceItem=true;
+  st.voiceItemAct={kind:cmd.kind, whoIndex:cmd.whoIndex, count:cmd.count||1, askText:q};
+  st.voiceAsk=true; st.voiceAskText=q; st.voiceConfirm=true; st.voiceConfirmNote='';
+  voiceConfirmArmTimer();
+  render();
+  voiceSpeak(q);
+  voiceConfirmListen();
 }
 function renderS3(){
   var r=curRes(), h=voiceAskHtml()+'<div class="box"><h2>'+(r.ppeokNWin?'최종3뻑 승: 결과 확인':r.ppeokWin?'3연뻑 승: 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>'+voiceNoteHtml();
