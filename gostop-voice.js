@@ -271,23 +271,32 @@
         i += hit.w.length;
       }
       var rows = [];
-      spans.forEach(function (sp) {
-        var best = null, bestD = 1e9, before = false;
-        nameHits.forEach(function (h) {
-          var d, bef;
-          if (h.end <= sp.start) { d = sp.start - h.end; bef = true; }
-          else if (h.start >= sp.end) { d = h.start - sp.end; bef = false; }
-          else return;
-          if (d < bestD || (d === bestD && bef && !before)) { bestD = d; best = h; before = bef; }
-        });
-        if (!best) return;
+      function gapJoin(gap) {
+        var g = String(gap || '').replace(/이랑|하고|그리고|둘다|모두|전부|랑|와|과|도|은|는|이|가|요|를|을|다/g, '');
+        return !/[0-9가-힣]/.test(g);
+      }
+      function addBak(idx, tok) {
         var row = null;
-        rows.forEach(function (b) { if (b.idx === best.idx) row = b; });
-        if (!row) { row = { idx: best.idx, pi: false, gwang: false, meong: false, gobak: false }; rows.push(row); }
-        if (sp.tok.pi) row.pi = true;
-        if (sp.tok.gwang) row.gwang = true;
-        if (sp.tok.meong) row.meong = true;
-        if (sp.tok.gobak) row.gobak = true;
+        rows.forEach(function (b) { if (b.idx === idx) row = b; });
+        if (!row) { row = { idx: idx, pi: false, gwang: false, meong: false, gobak: false }; rows.push(row); }
+        if (tok.pi) row.pi = true;
+        if (tok.gwang) row.gwang = true;
+        if (tok.meong) row.meong = true;
+        if (tok.gobak) row.gobak = true;
+      }
+      spans.forEach(function (sp) {
+        var before = nameHits.filter(function (h) { return h.end <= sp.start; }).sort(function (a, b) { return b.end - a.end; });
+        var group = [], cursor = sp.start, ni;
+        for (ni = 0; ni < before.length; ni++) {
+          if (!gapJoin(src.slice(before[ni].end, cursor))) break;
+          group.push(before[ni]);
+          cursor = before[ni].start;
+        }
+        if (!group.length) {
+          var after = nameHits.filter(function (h) { return h.start >= sp.end; }).sort(function (a, b) { return a.start - b.start; });
+          if (after.length && gapJoin(src.slice(sp.end, after[0].start))) group.push(after[0]);
+        }
+        group.forEach(function (h) { addBak(h.idx, sp.tok); });
       });
       return { spans: spans, rows: rows };
     }
@@ -445,7 +454,8 @@
     var nameScan = compact;
     nameHits.forEach(function (h) { nameScan = nameScan.split(squash(h.name)).join(' '); });
     nameScan = nameScan.replace(/피박광박|광박피박|가자박|고박|멍텔|멍박|광박|피박|흔들기|흔듦|흔들|폭탄|총통포기|총통을포기|맞가자|맞고|승리|이겼어|이겼|이김|이긴|점수|죽음|죽어|죽었|사망/g, ' ');
-    nameScan = nameScan.replace(/\d+(?:가자|점|고|번)/g, ' ');
+    nameScan = nameScan.replace(/(?:열아홉|열여덟|열일곱|열여섯|열다섯|열넷|열셋|열둘|열두|열하나|열한|스물|아홉|여덟|일곱|여섯|다섯|하나|둘|셋|넷|열|한|두|세|네|사|오|육|칠|팔|구|일|이|삼|\d+)(?:점|고|가자|번)/g, ' ');
+    nameScan = nameScan.replace(/이랑|하고|그리고|둘다|모두|전부/g, ' ');
     Object.keys(GAJA_GO).concat(Object.keys(GO_WORD)).forEach(function (w) { nameScan = nameScan.split(w).join(' '); });
     nameScan = nameScan.replace(/\d+/g, ' ');
     nameScan.split(/[^가-힣]+/).forEach(function (w) {
@@ -692,6 +702,7 @@
       '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n' +
       '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n' +
       '패자가 여러 명이면 losers 배열에 사람마다 넣으세요. who는 이름이나 N번, pi 피박, gwang 광박, meong 멍박(멍텔), gobak 고박(가자박). 예: "세훈 5점 2가자 준석 피박 수현 피박광박" → winner 세훈, score 5, go 2, losers [{who:"준석",pi:true},{who:"수현",pi:true,gwang:true}]. 2가자·두가자·이가자=go 2, 한가자·일가자=go 1, 삼가자=go 3. 어순이 바뀌어도 점수·고 옆의 박 없는 사람이 승자고, 박 바로 옆 사람이 그 박을 당합니다. 일부만 말해도 있는 항목만 채우세요. 참가자에 없는 이름이나 누구인지 모르면 unknown에 넣고 losers에는 넣지 마세요.\n' +
+      '이름과 점수가 붙어도 됩니다. "미경4점", "미경사점" → winner 미경, score 4. 박이 하나이고 그 앞에 이름이 여러 명이면 그 이름 모두입니다. "미경4점 준석 세훈 피박", "준석이랑 세훈 피박", "준석 세훈 둘다 피박" → 준석과 세훈 둘 다 pi. 미경·준석·세훈·수현은 참가자 이름 그대로 맞추세요.\n' +
       '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, gwang, cheot, yeon2, yeon3, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이·광 개수는 commandCount에 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n' +
       '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n' +
       '정해진 문장이 아니어도 뜻을 기존 동작으로 옮겨. "쉬게 해줘"·"이번 판 빠져"는 dead, "벌금 물려"는 fine, "광 세 장"은 gwang count 3, "첫 뻑"은 cheot, "두 번 연속 뻑"은 yeon2, "세 번 연속 뻑"은 yeon3, "마지막 세 뻑"은 final3, "멍청이"는 fool.\n' +
