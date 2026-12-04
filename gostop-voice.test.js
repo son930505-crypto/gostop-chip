@@ -66,6 +66,17 @@ assert(V.judgeVoiceConfirm('점수반영') === null, '호출어는 답이 아님
 assert(V.judgeVoiceConfirm('1번 다섯 점') === null, '점수 말은 답이 아님');
 assert(V.judgeVoiceConfirm('어떻게') === null, '어 로 시작하는 다른 말');
 assert(V.judgeVoiceConfirm('어') === 'yes' && V.judgeVoiceConfirm('응') === 'yes' && V.judgeVoiceConfirm('해') === 'yes', '짧은 긍정');
+['그래', '적용해', '네', '예', '좋아', '오케이', '어 응 그래 반영해', '심판 응', '점수반영 해'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'yes', '긍정2 ' + s + ' ' + V.judgeVoiceConfirm(s));
+});
+['하지마', '취소해', '잠깐', '대기', '싫어', '아니 하지마 취소해 잠깐대기'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'no', '부정2 ' + s + ' ' + V.judgeVoiceConfirm(s));
+});
+assert(V.judgeVoiceConfirm('어 아니') === 'no' && V.judgeVoiceConfirm('응 취소') === 'no', '부정 우선');
+assert(V.isConfirmEcho('준석 광팔이 3개 반영할까요?', '준석 광팔이 3개 반영할까요?'), '질문 메아리');
+assert(!V.isConfirmEcho('응', '준석 광팔이 3개 반영할까요?'), '응은 메아리 아님');
+assert(!V.isConfirmEcho('반영해', '계산하기를 누를까요?'), '반영해는 메아리 아님');
+assert(V.confirmEarPlan(true) === 'resume-wake' && V.confirmEarPlan(false) === 'start-confirm', '질문 후 듣기');
 assert(V.parseVoiceButton('계산하기 눌러').kind === 'calc', '계산하기 눌러');
 assert(V.parseVoiceButton('계산하기 해줘').kind === 'calc' && V.parseVoiceButton('계산해').kind === 'calc' && V.parseVoiceButton('정산해').kind === 'calc', '계산 말');
 assert(V.parseVoiceButton('다음').kind === 'next', '다음');

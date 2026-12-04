@@ -510,19 +510,46 @@
     return { act: 'speak', text: said };
   }
 
-  // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
+  var CONFIRM_NO = ['하지마', '하지말아', '취소해', '취소', '잠깐대기', '잠깐', '대기', '다시', '싫어', '아니야', '아니요', '아냐', '아니', '안돼', '안해'];
+  var CONFIRM_YES = ['오케이', 'okay', '반영해', '적용해', '좋아요', '좋아', '그래', '해줘', '응', '네', '예', '어', '해', 'ok'];
+  function confirmWordsAt(s, i) {
+    var list = CONFIRM_NO.concat(CONFIRM_YES), best = '', k;
+    for (k = 0; k < list.length; k++) {
+      if (s.indexOf(list[k], i) === i && list[k].length > best.length) best = list[k];
+    }
+    return best;
+  }
+  // 확인창 대답. 긍정과 부정이 같이 있으면 부정. 호출어가 앞에 붙어도 된다.
   function judgeVoiceConfirm(text) {
-    var compact = squash(norm(text));
+    var compact = squash(norm(text)).replace(/점수반영|심판아|심판님|심판요|심판/g, '');
     if (!compact) return null;
-    if (compact.indexOf('점수반영') === 0) compact = compact.slice('점수반영'.length);
-    else compact = compact.replace(/^심판(아|님|요)?/, '');
-    if (!compact) return null;
-    if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
-    if (/^(반영|적용)하지/.test(compact)) return 'no';
-    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요' || compact === '어' || compact === '해' || compact === '해줘') return 'yes';
-    if (/^(어)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
-    if (/^(응|네|예|그래|좋아)(요)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
+    var i = 0, yes = false, no = false;
+    while (i < compact.length) {
+      var w = confirmWordsAt(compact, i);
+      if (!w) { i++; continue; }
+      if (w.length === 1) {
+        var nextKnown = i + 1 < compact.length && confirmWordsAt(compact, i + 1);
+        var nextHangul = i + 1 < compact.length && /[가-힣]/.test(compact.charAt(i + 1));
+        if (nextHangul && !nextKnown) { i++; continue; }
+      }
+      if (CONFIRM_NO.indexOf(w) >= 0) no = true;
+      else yes = true;
+      i += w.length;
+    }
+    if (no) return 'no';
+    if (yes) return 'yes';
     return null;
+  }
+  function isConfirmEcho(heard, spoken) {
+    var a = squash(norm(heard)), b = squash(norm(spoken));
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.length >= 6 && (b.indexOf(a) >= 0 || a.indexOf(b) >= 0)) return true;
+    if (/할까요|누를까요/.test(a) && !/반영해|적용해|취소해|하지마/.test(a)) return true;
+    return false;
+  }
+  function confirmEarPlan(wakeListening) {
+    return wakeListening ? 'resume-wake' : 'start-confirm';
   }
 
   var COUNT_WORD = { '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
@@ -660,7 +687,7 @@
     return { index: pool[0].i, value: num ? num.n : null, ambiguous: [] };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
