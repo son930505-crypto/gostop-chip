@@ -53,8 +53,10 @@
     return String(s || '')
       .replace(/피빡/g, '피박')
       .replace(/피바(?!박)/g, '피박')
+      .replace(/비박/g, '피박')
       .replace(/광빡/g, '광박')
       .replace(/광바(?!박)/g, '광박')
+      .replace(/승일가자/g, '승1고')
       .replace(/점(?:으로|로)?승(?:리)?/g, '점승');
   }
   function coverHits(src, hits) {
@@ -133,7 +135,7 @@
 
   var MEMBER_ALIAS = {
     '수현이': '수현', '수현님': '수현', '수연': '수현', '수헌': '수현',
-    '세훈이': '세훈', '세훈님': '세훈', '세운': '세훈', '세후': '세훈',
+    '세훈이': '세훈', '세훈님': '세훈', '세운': '세훈', '세후': '세훈', '체온': '세훈',
     '준석이': '준석', '준석님': '준석', '준섭': '준석',
     '미경이': '미경', '미경님': '미경'
   };
@@ -261,7 +263,7 @@
 
   function parseVoiceScore(text, names) {
     names = (names || []).map(function (n) { return String(n); });
-    var heard = norm(text);
+    var heard = norm(text).replace(/점수\s*반영/g, ' ');
     var applied = [], missed = [], unknown = [];
     var out = {
       heard: heard,
@@ -633,8 +635,8 @@
     return out;
   }
 
-  // '심판' / '점수반영'. 호출어만 있으면 command가 비고, 뒤에 말이 있으면 그 문장만 남긴다.
-  var WAKE_WORDS = ['점수반영', '심판아', '심판님', '심판요', '심판'];
+  // 호출어는 문장 맨 앞에서만. 가운데의 심판은 잡담이라 깨우지 않는다.
+  var WAKE_WORDS = ['점수반영', '심판아', '심판님', '심판요', '심파나', '심파요', '심판', '신판', '심반', '심팔', '시판', '심편', '심평'];
   function takeWake(text) {
     var heard = norm(text);
     if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false, wakeWord: '' };
@@ -645,17 +647,35 @@
       map[compact.length] = i;
       compact += heard.charAt(i);
     }
-    var best = -1, bestWord = '';
+    var bestWord = '';
     WAKE_WORDS.forEach(function (w) {
-      var at = compact.indexOf(w);
-      if (at < 0) return;
-      if (best < 0 || at < best || (at === best && w.length > bestWord.length)) { best = at; bestWord = w; }
+      if (compact.indexOf(w) === 0 && w.length > bestWord.length) bestWord = w;
     });
-    if (best < 0) return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '' };
-    var end = best + bestWord.length;
+    if (!bestWord) return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '' };
+    var end = bestWord.length;
     var heardEnd = (map[end - 1] || 0) + 1;
     var command = heard.slice(heardEnd).replace(/^[\s,]+/, '').trim();
     return { heard: heard, wake: true, command: command, wakeOnly: !command, wakeWord: bestWord };
+  }
+  function wakeFromAlts(alts, opts) {
+    var list = [];
+    (alts || []).forEach(function (a) { a = String(a || '').trim(); if (a && list.indexOf(a) < 0) list.push(a); });
+    if (!list.length) return wakeGate('', opts);
+    var i, silent = null;
+    for (i = 0; i < list.length; i++) {
+      var g = wakeGate(list[i], opts);
+      if (g.act && g.act !== 'silent') return g;
+      silent = g;
+    }
+    return silent || { act: 'silent' };
+  }
+  function wakeMissAllow(lastT, now, heard) {
+    heard = String(heard || '').trim();
+    lastT = +lastT || 0;
+    now = +now || 0;
+    if (!heard) return { ok: false, t: lastT };
+    if (lastT && now - lastT < 5000) return { ok: false, t: lastT };
+    return { ok: true, t: now };
   }
 
   // 호출어 대기가 켜져 있을 때의 반응. 확인창이 아니면 심판·점수반영이 있어야 한다.
@@ -1101,6 +1121,7 @@
   function voiceErrWorth(raw) {
     if (!raw) return false;
     if (raw.kind === 'announce') return !!String(raw.text || '').trim();
+    if (raw.kind === 'wake-miss') return !!String(raw.heard || '').trim();
     if (raw.failed || raw.cancel || raw.edited) return true;
     if (voiceErrList(raw.missed).length || voiceErrList(raw.unknown).length || voiceErrList(raw.ambiguous).length) return true;
     return false;
@@ -1125,7 +1146,7 @@
       edited: !!raw.edited,
       cancel: !!raw.cancel,
       failed: !!raw.failed,
-      kind: raw.kind === 'announce' ? 'announce' : '',
+      kind: (raw.kind === 'announce' || raw.kind === 'wake-miss') ? raw.kind : '',
       text: String(raw.text || ''),
       version: String(raw.version || '')
     };
@@ -1154,7 +1175,7 @@
       screen: String(row.screen || ''),
       t: row.t || 0,
       applied: !!row.applied,
-      kind: row.kind === 'announce' ? 'announce' : '',
+      kind: (row.kind === 'announce' || row.kind === 'wake-miss') ? row.kind : '',
       text: String(row.text || '')
     });
   }
@@ -1166,6 +1187,16 @@
         kind: 'announce',
         text: String(row.text || ''),
         heard: String(row.heard || ''),
+        screen: String(row.screen || ''),
+        t: row.t || 0,
+        version: String(row.version || version || '')
+      };
+    }
+    if (row.kind === 'wake-miss') {
+      return {
+        kind: 'wake-miss',
+        heard: String(row.heard || ''),
+        alts: voiceErrList(row.alts),
         screen: String(row.screen || ''),
         t: row.t || 0,
         version: String(row.version || version || '')
@@ -1215,6 +1246,13 @@
           '들은 말: ' + (row.heard || '(없음)')
         ].join('\n');
       }
+      if (row.kind === 'wake-miss') {
+        return [
+          (n + 1) + '. ' + when + ' · 호출어 없음 · 화면 ' + (row.screen || ''),
+          '들은 말: ' + (row.heard || '(없음)'),
+          '후보: ' + ((row.alts && row.alts.length) ? row.alts.join(' | ') : '(없음)')
+        ].join('\n');
+      }
       var tail = (row.applied ? '반영됨' : '반영 안 됨');
       if (row.cancel) tail += ' · 확인 취소';
       if (row.edited) tail += ' · 수정';
@@ -1243,10 +1281,11 @@
     return list;
   }
   function geminiModelMissing(status, message) {
-    if (status === 404) return true;
+    if (status === 404 || status === 503 || status === 429) return true;
+    if (/시간 초과|timeout|aborted|abort/i.test(String(message || ''))) return true;
     return /no longer available|is not available|not found|not supported|unknown model|invalid model|NOT_FOUND/i.test(String(message || ''));
   }
-  // 한 번의 예산 안에서만 다음 모델을 시도한다. 404가 아니면 바로 멈춘다.
+  // 404·503·429·시간 초과면 남은 예산 안에서 다음 모델. 키 오류는 멈춘다.
   function geminiRunModels(opts) {
     opts = opts || {};
     var models = geminiModelOrder(opts.saved, opts.models);
@@ -1267,14 +1306,14 @@
         if (opts.remember) opts.remember(models[i]);
         return json;
       }, function (err) {
-        if (err && err.modelMissing) return step(i + 1);
+        if (err && (err.modelMissing || err.retry)) return step(i + 1);
         throw err;
       });
     }
     return step(0);
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiRunModels: geminiRunModels, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
