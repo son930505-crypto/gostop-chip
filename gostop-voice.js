@@ -425,7 +425,7 @@
       seatWinner: false,
       itemKind: (function () {
         var k = String(json.command || '').trim();
-        return { dead: 1, gpdead: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
+        return { dead: 1, gpdead: 1, gwang: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
       })(),
       itemWho: (function () {
         var w = String(json.commandWho || '').trim();
@@ -521,8 +521,22 @@
     var compact = squash(heard);
     if (!compact) return null;
     if (/승리|이겼|이김|점/.test(compact)) return null;
+    function countGe(src) {
+      var m = src.match(/(\d+)개/);
+      if (m) return parseInt(m[1], 10);
+      var words = ['열', '아홉', '여덟', '일곱', '여섯', '다섯', '하나', '둘', '셋', '넷', '한', '두', '세', '네', '영', '공'];
+      var map = { '영': 0, '공': 0, '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
+      for (var gi = 0; gi < words.length; gi++) {
+        if (src.indexOf(words[gi] + '개') >= 0) return map[words[gi]];
+      }
+      return null;
+    }
     var kind = null;
-    if (/광팔이죽음|광팔이죽어|광팔이죽었|광팔이/.test(compact)) kind = 'gpdead';
+    var gwangDeath = /광팔이죽음|광팔이죽어|광팔이죽었/.test(compact);
+    var gwangSell = !gwangDeath && !/광박/.test(compact) && (/광팔이/.test(compact) || (/광/.test(compact) && /개|팔/.test(compact)));
+    var gwangN = gwangSell ? countGe(compact) : null;
+    if (gwangDeath || (gwangSell && gwangN === 0)) kind = 'gpdead';
+    else if (gwangSell) kind = 'gwang';
     else if (/최종3뻑|최종삼뻑|최종세뻑/.test(compact)) kind = 'final3';
     else if (/3연뻑|삼연뻑|세연뻑|3뻑|삼뻑|세뻑/.test(compact)) kind = 'yeon3';
     else if (/2연뻑|이연뻑|두연뻑|연뻑/.test(compact)) kind = 'yeon2';
@@ -540,6 +554,11 @@
       .replace(/첫뻑|첫번째뻑/g, ' ')
       .replace(/벌금|멍청이/g, ' ')
       .replace(/죽음|죽어|죽었/g, ' ');
+    if (kind === 'gwang' || kind === 'gpdead') {
+      body = body.replace(/(?:열|아홉|여덟|일곱|여섯|다섯|하나|둘|셋|넷|한|두|세|네|영|공|\d+)개/g, ' ')
+        .replace(/팔아|팔았|팔고/g, ' ')
+        .replace(/광/g, ' ');
+    }
     var hits = findNames(body, names);
     var who = hits.length ? hits[0] : null;
     var count = 1;
@@ -557,6 +576,7 @@
       }
       if (!(count > 0)) count = 1;
     }
+    if (kind === 'gwang') count = gwangN === null ? 0 : gwangN;
     return { kind: kind, whoIndex: who ? who.idx : -1, whoName: who ? who.name : '', count: count, heard: heard };
   }
 

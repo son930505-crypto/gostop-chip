@@ -2183,7 +2183,8 @@ function geminiPrompt(text, names){
     '맞가자=맞고(게임 이름. 고 횟수도 고박도 아님). 삼가자=쓰리고=go 3. 한가자·일가자=원고/일고=go 1. 두가자·이가자=투고/이고=go 2. 네가자·사가자=포고/사고=go 4. 다섯가자·오가자=오고=go 5. 여섯가자·육가자=go 6처럼 N가자=고 N번. 가자박=고박.\n'+
     '예: "철수가 두가자하고 가자박에 다섯 점" → winner 철수, go 2, gobak true, score 5. "1번이 삼가자 피박 다섯 점" → winner 1번, go 3, pi true, score 5.\n'+
     '점수 없이 판 중 명령만 말하면 command에 dead, gpdead, cheot, yeon2, final3, fine, fool 중 하나를 넣고 commandWho에 그 사람, 벌금·멍청이는 commandCount에 횟수를 넣으세요. 점수나 승리가 있으면 command는 빈 문자열입니다.\n'+
-    '죽음=dead, 광팔이·광팔이죽음=gpdead, 첫뻑=cheot, 연뻑·2연뻑=yeon2, 3뻑·3연뻑=yeon3, 최종3뻑=final3, 벌금=fine, 멍청이=fool. 예: "벌금 2번 세번" → command fine, commandWho 2번, commandCount 3. "준석 죽음"·"준석이 죽음"·"준석님 죽음"은 dead, commandWho 준석. "1번 첫뻑"과 "첫뻑 1번"은 cheot. 앞에 붙은 심판·점수반영은 호출어라 무시하세요. 한·두·세·하나·둘·셋도 횟수입니다.\n말한 문장:\n'+text;
+    '죽음=dead, 광팔이죽음=gpdead(광 0개로 쉼). 광을 N개 판 것은 gwang입니다. "준석 광팔이 3개", "광팔이 준석 두개", "1번 광 세개 팔아", "준석 광 2개" → command gwang, commandWho 그 사람, commandCount 개수. 한·두·세·네·하나·둘·셋·넷과 숫자 모두 개수입니다. 0개만 gpdead입니다.\n'+
+    '첫뻑=cheot, 연뻑·2연뻑=yeon2, 3뻑·3연뻑=yeon3, 최종3뻑=final3, 벌금=fine, 멍청이=fool. 예: "벌금 2번 세번" → command fine, commandWho 2번, commandCount 3. "준석 죽음"·"준석이 죽음"·"준석님 죽음"은 dead, commandWho 준석. 앞에 붙은 심판·점수반영은 호출어라 무시하세요.\n말한 문장:\n'+text;
 }
 function geminiParse(text, names, key){
   var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
@@ -2489,7 +2490,7 @@ function voiceConfirmNo(){
   voiceConfirmCleanup();
   render();
 }
-var VOICE_ITEM_NAME={dead:'죽음', gpdead:'광팔이 죽음', cheot:'첫뻑', yeon2:'2연뻑', yeon3:'3연뻑', final3:'최종3뻑', fine:'벌금', fool:'멍청이'};
+var VOICE_ITEM_NAME={dead:'죽음', gpdead:'광팔이 죽음', gwang:'광팔이', cheot:'첫뻑', yeon2:'2연뻑', yeon3:'3연뻑', final3:'최종3뻑', fine:'벌금', fool:'멍청이'};
 function voiceItemBlock(cmd){
   if(!cmd||!(cmd.whoIndex>=0)||!g.players[cmd.whoIndex]) return '누구인지 말해 주세요';
   var i=cmd.whoIndex, p=g.players[i];
@@ -2505,6 +2506,13 @@ function voiceItemBlock(cmd){
   if(cmd.kind==='fine'||cmd.kind==='fool'){
     if(!L.live(g,i)&&!g.admin) return p.name+' 님은 잔액이 0원이라 낼 수 없어요';
     if(!g.players.some(function(x,j){ return j!==i && L.live(g,j); })) return '받을 사람이 없어요';
+  }
+  if(cmd.kind==='gwang'){
+    if(!(cmd.count>0)) return '몇 개인지 말해 주세요';
+    if(g.gwangpal===false && !g.admin) return '설정에서 광팔이 규칙이 꺼져 있어요';
+    if(actList().length<4 && !g.admin) return '광팔이는 잔액 있는 사람이 4명 이상일 때만 할 수 있어요';
+    if(!L.live(g,i) && !g.admin) return p.name+' 님은 잔액이 0원이라 광을 팔 수 없어요. 먼저 충전해 주세요';
+    if(L.curSeon(g)===i && !g.admin) return p.name+' 님은 이번 판 선이에요. 선은 광팔이가 될 수 없어요';
   }
   if(cmd.kind==='gpdead' && actList().length<4 && g.gwangpal!==false && !g.admin) return '광팔이는 잔액 있는 사람이 4명 이상일 때만 할 수 있어요';
   if(cmd.kind==='dead' && (g.prevDead||{})[i] && !g.admin) return p.name+' 님은 직전 판에 죽었어요. 연속으로 죽을 수 없어요';
@@ -2547,6 +2555,18 @@ function voiceReachPk(i, target){
   }
   return {ok:false, msg:'없는 명령이에요'};
 }
+function voiceReachGw(i, n){
+  var cur=L.gwCount(g,i);
+  if(cur===n) return {ok:true, already:true};
+  var dir=cur<n?1:-1, steps=Math.abs(n-cur), capped=false, r={ok:true}, k;
+  for(k=0;k<steps;k++){
+    r=L.gwStep(g,i,dir);
+    if(!r.ok) return r;
+    if(r.capped) capped=true;
+  }
+  r.capped=capped;
+  return r;
+}
 function voiceItemRun(act){
   if(!act||!g) return;
   var block=voiceItemBlock(act);
@@ -2567,9 +2587,11 @@ function voiceItemRun(act){
     }
   } else if(act.kind==='fool'){
     for(var f=0;f<n;f++){ var fr=L.foolStep(g,i,1); if(!fr.ok){ r=fr; break; } }
-  } else r=voiceReachPk(i, act.kind);
+  } else if(act.kind==='gwang') r=voiceReachGw(i, n);
+  else r=voiceReachPk(i, act.kind);
   if(!r.ok) return voiceItemSay(r.msg||'적용할 수 없어요');
-  if(act.kind==='dead'||act.kind==='gpdead'){ try{ maybeShowEvent(); }catch(e){} }
+  if(r.already) return voiceItemSay(p.name+' 님은 이미 광 '+n+'개예요');
+  if(act.kind==='dead'||act.kind==='gpdead'||act.kind==='gwang'){ try{ maybeShowEvent(); }catch(e){} }
   st={pkMsg:(act.askText||'').replace(' 반영할까요?',' 반영했어요')|| (p.name+' 반영했어요')};
   render();
 }
@@ -2580,9 +2602,10 @@ function voiceOfferItem(cmd){
   if(block) return voiceItemSay(block);
   var nm=g.players[cmd.whoIndex].name;
   var title=VOICE_ITEM_NAME[cmd.kind]||cmd.kind;
-  var q=nm+' '+title+((cmd.kind==='fine'||cmd.kind==='fool')?' '+(cmd.count||1)+'회':'')+' 반영할까요?';
+  var tail=(cmd.kind==='fine'||cmd.kind==='fool')?' '+(cmd.count||1)+'회':(cmd.kind==='gwang'?' '+cmd.count+'개':'');
+  var q=nm+' '+title+tail+' 반영할까요?';
   st.voiceItem=true;
-  st.voiceItemAct={kind:cmd.kind, whoIndex:cmd.whoIndex, count:cmd.count||1, askText:q};
+  st.voiceItemAct={kind:cmd.kind, whoIndex:cmd.whoIndex, count:cmd.kind==='gwang'?cmd.count:(cmd.count||1), askText:q};
   st.voiceAsk=true; st.voiceAskText=q; st.voiceConfirm=true; st.voiceConfirmNote='';
   voiceConfirmArmTimer();
   render();
