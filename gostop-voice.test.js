@@ -202,13 +202,18 @@ assert(V.wakeGate('응', { confirming: true }).act === 'confirm', '확인창 대
   var hit = V.takeWake(w + ' 준석 죽음');
   assert(hit.wake && hit.command.indexOf('준석') >= 0, '호출어 비슷 ' + w + ' ' + JSON.stringify(hit));
 });
-assert(!V.takeWake('오늘 심판 봤어').wake && !V.takeWake('준석 신판 죽음').wake, '문장 가운데 심판은 호출 아님');
+var lateWake = V.takeWake('죽음 선택을 한 시간 끝나 심판 미경 첫');
+assert(lateWake.wake && lateWake.command === '미경 첫', '가운데 심판 뒤만 명령 ' + JSON.stringify(lateWake));
+assert(V.takeWake('끝나 심판').wakeOnly, '호출어로 끝나면 이어서 들음');
+assert(!V.takeWake('준석 신판 죽음').wake, '비슷한 발음은 문장 가운데에서 호출 아님');
 var altWake = V.wakeFromAlts(['오늘 날씨 좋다', '심팔 세훈 5점'], {});
 assert(altWake.act === 'speak' && altWake.text.indexOf('세훈') >= 0, '다른 후보의 호출어 ' + JSON.stringify(altWake));
 var miss1 = V.wakeMissAllow(0, 1000, '그냥 말');
 var miss2 = V.wakeMissAllow(miss1.t, 2000, '또 말');
-var miss3 = V.wakeMissAllow(miss1.t, 7000, '나중 말');
-assert(miss1.ok && !miss2.ok && miss3.ok && !V.wakeMissAllow(0, 1000, '  ').ok, '호출어 실패는 5초에 한 번');
+var miss3 = V.wakeMissAllow(miss1.t, 17000, '나중 말');
+var missName = V.wakeMissAllow(miss1.t, 2000, '수현 왔다', { names: ['수현', '미경'] });
+assert(miss1.ok && !miss2.ok && miss3.ok && missName.ok, '호출어 실패는 15초, 이름은 바로');
+assert(!V.wakeMissAllow(0, 1000, '아').ok && !V.wakeMissAllow(0, 1000, '  ').ok, '두 글자 미만은 기록 안 함');
 var piHear = V.parseVoiceScore('세훈 5점 준석 비박', ['세훈', '준석', '수현']);
 assert(piHear.winner === '세훈' && piHear.score === 5 && piHear.baks.some(function (b) { return b.idx === 1 && b.pi; }), '비박 ' + JSON.stringify(piHear));
 var goHear = V.parseVoiceScore('세훈 승일 가자', ['세훈', '준석']);
@@ -221,7 +226,16 @@ var wakeRow = V.addVoiceError([], { kind: 'wake-miss', heard: '그냥 떠든 말
 assert(wakeRow.length === 1 && wakeRow[0].kind === 'wake-miss' && V.addVoiceError([], { kind: 'wake-miss', heard: ' ' }).length === 0, '호출어 실패 기록');
 var wakeBody = V.voiceErrPayload(wakeRow[0], '20261205d');
 assert(wakeBody.kind === 'wake-miss' && wakeBody.heard === '그냥 떠든 말' && wakeBody.alts.length === 2 && wakeBody.bal === undefined, '호출어 실패 본문');
-assert(V.geminiModelMissing(503, '서버 오류') && V.geminiModelMissing(429, '') && V.geminiModelMissing(0, '시간 초과') && !V.geminiModelMissing(401, '키'), '503은 다음 모델');
+assert(V.geminiModelMissing(503, '서버 오류') && V.geminiModelMissing(429, '') && V.geminiModelMissing(400, 'Request contains an invalid argument.') && V.geminiModelMissing(0, '시간 초과') && !V.geminiModelMissing(401, 'API key not valid'), '400·503은 다음 모델');
+assert(V.geminiThinking('gemini-2.5-flash-lite').thinkingBudget === 0 && !V.geminiThinking('gemini-2.5-flash-lite').thinkingLevel, '2.5는 budget');
+assert(V.geminiThinking('gemini-flash-latest').thinkingLevel === 'LOW' && V.geminiThinking('gemini-flash-latest').thinkingBudget === undefined, '최신 Flash는 LOW');
+assert(V.geminiThinking('gemini-flash-lite-latest').thinkingLevel === 'MINIMAL', '라이트는 MINIMAL');
+var names4 = ['수현', '준석', '세훈', '미경'];
+['미경 첵보', '미경 척박', '미경 첫뻑', '미경 첫'].forEach(function (s) {
+  var d = V.commandDecision(s, names4, [], { ok: true, json: { winner: '미경', score: 3, command: '' } });
+  assert(d.source === 'rule' && d.action.type === 'item' && d.action.kind === 'cheot' && d.action.whoIndex === 3, '첫뻑 동작 ' + s + ' ' + JSON.stringify(d));
+});
+assert(V.parseVoiceCommand('세훈 연벅', names4).kind === 'yeon2' && V.parseVoiceCommand('준석 삼벅', names4).kind === 'yeon3', '연뻑 별칭');
 var handN = ['세훈', '준석', '수현', '민수'];
 function bakOf(p, name) {
   var i = handN.indexOf(name);
@@ -329,7 +343,7 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261205d') >= 0 && page.indexOf('name="gostop-build" content="20261205d"') >= 0 && page.indexOf("var APP_BUILD='20261205d'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205e') >= 0 && page.indexOf('name="gostop-build" content="20261205e"') >= 0 && page.indexOf("var APP_BUILD='20261205e'") >= 0, '음성 스크립트 버전');
 assert(page.indexOf('maxAlternatives=5') >= 0 && page.indexOf("kind:'wake-miss'") >= 0 && page.indexOf('wakeScheduleRestart') >= 0 && page.indexOf('wakeRetryOnTap') >= 0, '호출어 후보·재시작');
 assert(page.indexOf("GEMINI_MODEL='gemini-2.5-flash'") < 0 && page.indexOf('geminiRunModels') >= 0 && page.indexOf('gostop_gemini_model') >= 0, '모델은 후보를 순서대로');
 assert(V.GEMINI_MODELS.join(',') === 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash-lite', '모델 후보');
