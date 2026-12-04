@@ -515,6 +515,7 @@
       });
     }
     if (unknown.length) missed.push('못 알아들은 말: ' + unknown.join(', '));
+    out.unknown = unknown;
     if (out.score === null && out.go === null && !out.pi && !out.gwang && !out.meong && !out.gobak && out.shake === null && out.bomb === null && !out.giveup && out.winnerIndex < 0) {
       missed.push('점수·고·박을 찾지 못했어요');
     }
@@ -1092,7 +1093,123 @@
     return sides;
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
+  var VOICE_ERR_KEY = 'gostop_voice_err_v1';
+  var VOICE_ERR_MAX = 300;
+  function voiceErrList(v) {
+    return (Array.isArray(v) ? v : []).map(function (s) { return String(s || '').trim(); }).filter(Boolean);
+  }
+  function voiceErrWorth(raw) {
+    if (!raw) return false;
+    if (raw.failed || raw.cancel || raw.edited) return true;
+    if (voiceErrList(raw.missed).length || voiceErrList(raw.unknown).length || voiceErrList(raw.ambiguous).length) return true;
+    return false;
+  }
+  function voiceErrRow(raw) {
+    var alts = voiceErrList(raw.alts);
+    var heard = String(raw.heard || '').trim();
+    if (heard && alts.indexOf(heard) < 0) alts.unshift(heard);
+    if (!heard && alts.length) heard = alts[0];
+    return {
+      id: String(raw.id || ''),
+      t: raw.t || Date.now(),
+      heard: heard,
+      alts: alts,
+      summary: String(raw.summary || ''),
+      missed: voiceErrList(raw.missed),
+      unknown: voiceErrList(raw.unknown),
+      ambiguous: voiceErrList(raw.ambiguous),
+      screen: String(raw.screen || ''),
+      command: String(raw.command || ''),
+      applied: !!raw.applied,
+      edited: !!raw.edited,
+      cancel: !!raw.cancel,
+      failed: !!raw.failed
+    };
+  }
+  function voiceErrSummary(parsed, command) {
+    parsed = parsed || {};
+    var bits = [];
+    if (command) bits.push(String(command));
+    if (parsed.winner) bits.push('승자 ' + parsed.winner);
+    if (parsed.score !== null && parsed.score !== undefined && parsed.score !== '') bits.push(parsed.score + '점');
+    if (parsed.go !== null && parsed.go !== undefined && parsed.go !== '') bits.push('고 ' + parsed.go);
+    if (parsed.applied && parsed.applied.length) bits.push(parsed.applied.join(', '));
+    return bits.join(' · ');
+  }
+  var VOICE_ERR_URL = 'https://ntfy.sh/gostop-voicelog-d2190cb839099977';
+  var VOICE_ERR_SEND_KEY = 'gostop_voice_err_send';
+  function voiceErrSendKey(row) {
+    row = row || {};
+    return JSON.stringify({
+      heard: String(row.heard || ''),
+      alts: voiceErrList(row.alts),
+      summary: String(row.summary || ''),
+      missed: voiceErrList(row.missed),
+      unknown: voiceErrList(row.unknown),
+      ambiguous: voiceErrList(row.ambiguous),
+      screen: String(row.screen || ''),
+      t: row.t || 0,
+      applied: !!row.applied
+    });
+  }
+  // 전송 본문. 들린 말·인식 결과·못 알아들은 항목·화면·시각·반영 여부·페이지 버전만.
+  function voiceErrPayload(row, version) {
+    row = row || {};
+    return {
+      heard: String(row.heard || ''),
+      alts: voiceErrList(row.alts),
+      summary: String(row.summary || ''),
+      missed: voiceErrList(row.missed),
+      unknown: voiceErrList(row.unknown),
+      ambiguous: voiceErrList(row.ambiguous),
+      screen: String(row.screen || ''),
+      t: row.t || 0,
+      applied: !!row.applied,
+      version: String(version || '')
+    };
+  }
+  // 오류 기록은 여기서만 쌓는다. 네트워크는 페이지의 voiceErrAdd가 이어서 보낸다.
+  function addVoiceError(list, raw) {
+    list = Array.isArray(list) ? list.slice() : [];
+    if (!voiceErrWorth(raw)) return list;
+    var row = voiceErrRow(raw);
+    if (!row.id) row.id = 'v' + row.t + '-' + Math.random().toString(16).slice(2, 8);
+    var at = -1, i;
+    for (i = 0; i < list.length; i++) if (list[i] && list[i].id === row.id) { at = i; break; }
+    if (at >= 0) {
+      row.t = list[at].t || row.t;
+      row.sent = !!(list[at].sent && voiceErrSendKey(list[at]) === voiceErrSendKey(row));
+      list[at] = row;
+    } else {
+      row.sent = false;
+      list.unshift(row);
+      if (list.length > VOICE_ERR_MAX) list.length = VOICE_ERR_MAX;
+    }
+    return list;
+  }
+  function voiceErrText(list) {
+    function z(n) { return (n < 10 ? '0' : '') + n; }
+    return (list || []).map(function (row, n) {
+      var t = new Date(row.t || 0);
+      var when = isNaN(t.getTime()) ? '' : (t.getFullYear() + '-' + z(t.getMonth() + 1) + '-' + z(t.getDate()) + ' ' + z(t.getHours()) + ':' + z(t.getMinutes()));
+      var tail = (row.applied ? '반영됨' : '반영 안 됨');
+      if (row.cancel) tail += ' · 확인 취소';
+      if (row.edited) tail += ' · 수정';
+      if (row.failed) tail += ' · 실패';
+      return [
+        (n + 1) + '. ' + when + ' · 화면 ' + (row.screen || '') + ' · ' + (row.command || ''),
+        '들은 말: ' + (row.heard || '(없음)'),
+        '후보: ' + ((row.alts && row.alts.length) ? row.alts.join(' | ') : '(없음)'),
+        '요약: ' + (row.summary || ''),
+        '못 알아들음: ' + ((row.missed || []).join(' · ') || ''),
+        '모르는 말: ' + ((row.unknown || []).join(', ') || ''),
+        '애매함: ' + ((row.ambiguous || []).join(', ') || ''),
+        '최종: ' + tail
+      ].join('\n');
+    }).join('\n\n');
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
