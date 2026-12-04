@@ -425,7 +425,7 @@
       seatWinner: false,
       itemKind: (function () {
         var k = String(json.command || '').trim();
-        return { dead: 1, gpdead: 1, cheot: 1, yeon2: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
+        return { dead: 1, gpdead: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
       })(),
       itemWho: (function () {
         var w = String(json.commandWho || '').trim();
@@ -473,10 +473,11 @@
     return out;
   }
 
-  // '점수반영' / '점수 반영'. 호출어만 있으면 command가 비고, 뒤에 말이 있으면 그 문장만 남긴다.
+  // '심판' / '점수반영'. 호출어만 있으면 command가 비고, 뒤에 말이 있으면 그 문장만 남긴다.
+  var WAKE_WORDS = ['점수반영', '심판아', '심판님', '심판요', '심판'];
   function takeWake(text) {
     var heard = norm(text);
-    if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false };
+    if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false, wakeWord: '' };
     var compact = '';
     var map = [];
     for (var i = 0; i < heard.length; i++) {
@@ -484,12 +485,17 @@
       map[compact.length] = i;
       compact += heard.charAt(i);
     }
-    var at = compact.indexOf('점수반영');
-    if (at < 0) return { heard: heard, wake: false, command: '', wakeOnly: false };
-    var end = at + '점수반영'.length;
+    var best = -1, bestWord = '';
+    WAKE_WORDS.forEach(function (w) {
+      var at = compact.indexOf(w);
+      if (at < 0) return;
+      if (best < 0 || at < best || (at === best && w.length > bestWord.length)) { best = at; bestWord = w; }
+    });
+    if (best < 0) return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '' };
+    var end = best + bestWord.length;
     var heardEnd = (map[end - 1] || 0) + 1;
-    var command = heard.slice(heardEnd).replace(/^[\s]+/, '').trim();
-    return { heard: heard, wake: true, command: command, wakeOnly: !command };
+    var command = heard.slice(heardEnd).replace(/^[\s,]+/, '').trim();
+    return { heard: heard, wake: true, command: command, wakeOnly: !command, wakeWord: bestWord };
   }
 
   // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
@@ -497,6 +503,7 @@
     var compact = squash(norm(text));
     if (!compact) return null;
     if (compact.indexOf('점수반영') === 0) compact = compact.slice('점수반영'.length);
+    else compact = compact.replace(/^심판(아|님|요)?/, '');
     if (!compact) return null;
     if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
     if (/^(반영|적용)하지/.test(compact)) return 'no';
@@ -515,18 +522,21 @@
     if (!compact) return null;
     if (/승리|이겼|이김|점/.test(compact)) return null;
     var kind = null;
-    if (/광팔이죽음|광팔이죽어|광팔이죽었/.test(compact)) kind = 'gpdead';
+    if (/광팔이죽음|광팔이죽어|광팔이죽었|광팔이/.test(compact)) kind = 'gpdead';
     else if (/최종3뻑|최종삼뻑|최종세뻑/.test(compact)) kind = 'final3';
-    else if (/2연뻑|이연뻑|두연뻑/.test(compact)) kind = 'yeon2';
+    else if (/3연뻑|삼연뻑|세연뻑|3뻑|삼뻑|세뻑/.test(compact)) kind = 'yeon3';
+    else if (/2연뻑|이연뻑|두연뻑|연뻑/.test(compact)) kind = 'yeon2';
     else if (/첫뻑|첫번째뻑/.test(compact)) kind = 'cheot';
     else if (/벌금/.test(compact)) kind = 'fine';
     else if (/멍청이/.test(compact)) kind = 'fool';
     else if (/죽음|죽어|죽었/.test(compact)) kind = 'dead';
     else return null;
     var body = compact
-      .replace(/광팔이죽음|광팔이죽어|광팔이죽었/g, ' ')
+      .replace(/점수반영|심판아|심판님|심판요|심판/g, ' ')
+      .replace(/광팔이죽음|광팔이죽어|광팔이죽었|광팔이/g, ' ')
       .replace(/최종3뻑|최종삼뻑|최종세뻑/g, ' ')
-      .replace(/2연뻑|이연뻑|두연뻑/g, ' ')
+      .replace(/3연뻑|삼연뻑|세연뻑|3뻑|삼뻑|세뻑/g, ' ')
+      .replace(/2연뻑|이연뻑|두연뻑|연뻑/g, ' ')
       .replace(/첫뻑|첫번째뻑/g, ' ')
       .replace(/벌금|멍청이/g, ' ')
       .replace(/죽음|죽어|죽었/g, ' ');
