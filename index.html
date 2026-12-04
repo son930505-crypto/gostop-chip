@@ -2532,17 +2532,34 @@ function voiceAskHtml(){
     '<div class="row"><button type="button" class="b1" id="voiceyes" onclick="voiceConfirmYes()">반영</button><button type="button" class="b3" id="voiceno" onclick="voiceConfirmNo()">취소</button></div></div>';
 }
 var voiceLastTts='', voiceEchoUntil=0;
+var voiceSpeakGen=0;
 function voiceSpeak(text, done){
   voiceLastTts=text||'';
-  function finish(){ if(finish.did) return; finish.did=true; voiceEchoUntil=Date.now()+800; if(done) done(); }
+  var gen=++voiceSpeakGen;
+  var full=String(text||'');
+  if(!window.__voiceSaid) window.__voiceSaid=[];
+  window.__voiceSaid.push(full);
+  var parts=full.split(/(?<=\.)\s+/).map(function(s){ return s.trim(); }).filter(Boolean);
+  if(!parts.length) parts=[full];
+  function finish(){ if(finish.did||gen!==voiceSpeakGen) return; finish.did=true; voiceEchoUntil=Date.now()+800; if(done) done(); }
   try{
     if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){ finish(); return; }
-    var u=new SpeechSynthesisUtterance(text);
-    u.lang='ko-KR';
-    u.onend=finish; u.onerror=finish;
+    // cancel 직후 바로 speak 하면 크롬이 긴 문장을 첫 마디만 남기고 끊는다. 한 박자 뒤에, 문장마다 이어서 말한다.
     speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-    setTimeout(function(){ try{ if(!speechSynthesis.speaking) finish(); }catch(e){ finish(); } }, 700);
+    setTimeout(function(){
+      if(gen!==voiceSpeakGen) return;
+      if(!window.__voiceChunks) window.__voiceChunks=[];
+      var last=parts.length-1;
+      parts.forEach(function(chunk, n){
+        window.__voiceChunks.push(chunk);
+        try{
+          var u=new SpeechSynthesisUtterance(chunk);
+          u.lang='ko-KR';
+          if(n===last){ u.onend=finish; u.onerror=finish; }
+          speechSynthesis.speak(u);
+        }catch(e){ if(n===last) finish(); }
+      });
+    }, 80);
   }catch(e){ finish(); }
 }
 function voiceAskSpeak(q){

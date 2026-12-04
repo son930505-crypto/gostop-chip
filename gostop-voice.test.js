@@ -245,7 +245,16 @@ var lossSay = V.suhyeonSay({
   played: true, won: false, winnerName: '세훈', score: 5, go: 2, ppp: 2000, total: 28000,
   lines: [{ name: '수현', score: 7, mult: 2, pay: 28000, raw: 28000, parts: ['피박 x2'] }]
 });
-assert(lossSay.indexOf('세훈 5점 2가자에 졌어요') >= 0 && lossSay.indexOf('피박이라 7점 곱하기 2배') >= 0 && lossSay.indexOf('2만 8천 원') >= 0 && lossSay.indexOf('미경') < 0, '수현 패 내역 ' + lossSay);
+assert(lossSay.indexOf('세훈 5점 2가자에 졌어요') >= 0 && lossSay.indexOf('피박이라 7점(5점+2가자) 곱하기 2배') >= 0 && lossSay.indexOf('2만 8천 원') >= 0 && lossSay.indexOf('점당') >= 0 && lossSay.indexOf('미경') < 0, '수현 패 내역 ' + lossSay);
+var go1 = V.suhyeonSay({
+  played: true, won: true, score: 9, go: 1, ppp: 2000, total: 60000,
+  lines: [
+    { name: '준석', score: 10, mult: 1, pay: 20000, raw: 20000, parts: [] },
+    { name: '세훈', score: 10, mult: 1, pay: 20000, raw: 20000, parts: [] },
+    { name: '미경', score: 10, mult: 1, pay: 20000, raw: 20000, parts: [] }
+  ]
+});
+assert(go1 === '수현 9점 1가자로 났어요. 점당 2천 원. 준석은 10점(9점+1가자), 2만 원. 세훈은 10점(9점+1가자), 2만 원. 미경은 10점(9점+1가자), 2만 원. 합쳐서 6만 원 땄어요.', '9점 1가자 ' + go1);
 var capSay = V.suhyeonSay({
   played: true, won: true, score: 28, go: 0, ppp: 2000, total: 50000,
   lines: [{ name: '준석', score: 28, mult: 1, pay: 50000, raw: 50000, maxim: true, maximCap: 50000, parts: [] }]

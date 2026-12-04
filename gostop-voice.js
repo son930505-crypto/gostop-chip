@@ -967,10 +967,17 @@
     if (has.nagari) a.push('지난 판 무효');
     return a;
   }
-  function lineClause(line) {
+  function pointText(line, opt) {
+    if (line.score === null || line.score === undefined || line.score === '') return '';
+    if (opt.go > 0 && opt.score !== null && opt.score !== undefined && opt.score !== '' && Number(line.score) !== Number(opt.score)) {
+      return line.score + '점(' + opt.score + '점+' + opt.go + '가자)';
+    }
+    return line.score + '점';
+  }
+  function lineClause(line, opt) {
     var tags = lineTags(line.parts);
     if (line.gobakSkip) return eun(line.name) + ' 고박이라 안 냅니다';
-    var point = (line.score !== null && line.score !== undefined && line.score !== '') ? line.score + '점' : '';
+    var point = pointText(line, opt);
     var times = line.mult > 1 ? ' 곱하기 ' + line.mult + '배' : '';
     var money = moneySay(line.pay);
     var cut = '';
@@ -981,7 +988,6 @@
     else if (tags.length) head += ira(tags.join(' ')) + ' ';
     var body = point + times;
     if (cut) return head + body + '인데, ' + cut + ', ' + money;
-    if (tags.length || line.gobak || line.mult > 1) return head + body + ', ' + money;
     return head + body + ', ' + money;
   }
   // 점수 반영 직후 수현만. lines·pay·mult·parts는 calcRound가 남긴 값.
@@ -992,12 +998,12 @@
     if (opt.score !== null && opt.score !== undefined && opt.score !== '') bits.push(opt.score + '점');
     if (opt.go > 0) bits.push(opt.go + '가자');
     var scoreGo = bits.join(' ');
-    var open = '수현 ' + (scoreGo || '이 판') + (opt.won ? ' 났어요.' : '');
-    if (!opt.won) open = '수현, ' + String(opt.winnerName || '').trim() + (scoreGo ? ' ' + scoreGo : '') + '에 졌어요.';
-    var dot = [];
-    dot.push(open);
+    var open = opt.won
+      ? ('수현 ' + (scoreGo || '이 판') + (opt.go > 0 ? '로' : '') + ' 났어요.')
+      : ('수현, ' + String(opt.winnerName || '').trim() + (scoreGo ? ' ' + scoreGo : '') + '에 졌어요.');
+    var dot = [open];
     if (opt.ppp) dot.push('점당 ' + moneySay(opt.ppp) + '.');
-    (opt.lines || []).forEach(function (line) { dot.push(lineClause(line) + '.'); });
+    (opt.lines || []).forEach(function (line) { dot.push(lineClause(line, opt) + '.'); });
     var total = moneySay(opt.total != null ? opt.total : opt.amount);
     dot.push('합쳐서 ' + total + (opt.won ? ' 땄어요.' : ' 잃었어요.'));
     return dot.join(' ');
