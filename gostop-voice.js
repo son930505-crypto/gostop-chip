@@ -1209,7 +1209,49 @@
     }).join('\n\n');
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
+  var GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
+  function geminiModelOrder(saved, models) {
+    var list = (models || GEMINI_MODELS).slice();
+    saved = String(saved || '');
+    if (!saved) return list;
+    var at = list.indexOf(saved);
+    if (at >= 0) list.splice(at, 1);
+    list.unshift(saved);
+    return list;
+  }
+  function geminiModelMissing(status, message) {
+    if (status === 404) return true;
+    return /no longer available|is not available|not found|not supported|unknown model|invalid model|NOT_FOUND/i.test(String(message || ''));
+  }
+  // 한 번의 예산 안에서만 다음 모델을 시도한다. 404가 아니면 바로 멈춘다.
+  function geminiRunModels(opts) {
+    opts = opts || {};
+    var models = geminiModelOrder(opts.saved, opts.models);
+    var now = opts.now || function () { return Date.now(); };
+    var deadline = now() + (opts.budgetMs || 12000);
+    var minLeft = opts.minLeft == null ? 800 : opts.minLeft;
+    function fail(reason) {
+      var err = new Error('gemini');
+      err.reason = reason;
+      return Promise.reject(err);
+    }
+    function step(i) {
+      if (i >= models.length) return fail('모델을 쓸 수 없어요');
+      if (now() > deadline - minLeft) return fail('시간 초과');
+      return Promise.resolve().then(function () {
+        return opts.call(models[i], Math.max(0, deadline - now()));
+      }).then(function (json) {
+        if (opts.remember) opts.remember(models[i]);
+        return json;
+      }, function (err) {
+        if (err && err.modelMissing) return step(i + 1);
+        throw err;
+      });
+    }
+    return step(0);
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiRunModels: geminiRunModels, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="gostop-build" content="20261205a">
+<meta name="gostop-build" content="20261205b">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -1364,7 +1364,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js?v=20261205a"></script>
+<script src="gostop-voice.js?v=20261205b"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -2358,8 +2358,9 @@ function wakeHeard(text, alts){
   wakeClearFollow();
   voiceFromSpeech(gate.text, true, true, alts);
 }
-var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
+var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL_KEY='gostop_gemini_model';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
+function geminiModelSaved(){ try{ return localStorage.getItem(GEMINI_MODEL_KEY)||''; }catch(e){ return ''; } }
 function geminiSchema(){
   var S=function(t){ return {type:t}; };
   return {type:'OBJECT', properties:{
@@ -2387,30 +2388,45 @@ function geminiErrText(status, body){
   if(status) return '오류 '+status+(msg?' '+msg.slice(0,40):'');
   return '네트워크 오류';
 }
-function geminiGenerate(prompt, schema, key, ms){
-  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, ms||12000):null;
-  var url='https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key);
+function geminiReadJson(data){
+  var parts=((data.candidates||[])[0]&&data.candidates[0].content&&data.candidates[0].content.parts)||[];
+  var t='', i;
+  for(i=parts.length-1;i>=0;i--){ if(parts[i]&&parts[i].text&&!parts[i].thought){ t=parts[i].text; break; } }
+  if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
+  return JSON.parse(t);
+}
+function geminiGenerateOne(model, prompt, schema, key, ctrl){
+  var url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key);
   return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl?ctrl.signal:undefined,body:JSON.stringify({
     contents:[{role:'user',parts:[{text:prompt}]}],
     generationConfig:{responseMimeType:'application/json',responseSchema:schema,thinkingConfig:{thinkingBudget:0}}
   })}).then(function(r){
-    if(timer) clearTimeout(timer);
-    if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){ var err=new Error('gemini'); err.reason=geminiErrText(r.status, body); throw err; });
+    if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){
+      var msg=''; try{ msg=(body&&body.error&&body.error.message)||''; }catch(e){}
+      var err=new Error('gemini');
+      err.reason=geminiErrText(r.status, body);
+      err.modelMissing=window.GostopVoice&&GostopVoice.geminiModelMissing?GostopVoice.geminiModelMissing(r.status, msg):(r.status===404);
+      throw err;
+    });
     return r.json();
-  }).then(function(data){
-    var parts=((data.candidates||[])[0]&&data.candidates[0].content&&data.candidates[0].content.parts)||[];
-    var t='';
-    for(var i=parts.length-1;i>=0;i--){ if(parts[i]&&parts[i].text&&!parts[i].thought){ t=parts[i].text; break; } }
-    if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
-    return JSON.parse(t);
-  }).catch(function(e){
-    if(timer) clearTimeout(timer);
+  }).then(geminiReadJson).catch(function(e){
     if(e&&e.reason) throw e;
     var err=new Error('gemini');
     err.reason=(e&&e.name==='AbortError')?'시간 초과':(e instanceof SyntaxError?'응답 형식 오류':'네트워크 오류');
     throw err;
   });
+}
+function geminiGenerate(prompt, schema, key, ms){
+  var budget=ms||12000;
+  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, budget):null;
+  var run=window.GostopVoice&&GostopVoice.geminiRunModels?GostopVoice.geminiRunModels:function(){ return geminiGenerateOne('gemini-flash-latest', prompt, schema, key, ctrl); };
+  return run({
+    saved:geminiModelSaved(),
+    budgetMs:budget,
+    call:function(model){ return geminiGenerateOne(model, prompt, schema, key, ctrl); },
+    remember:function(model){ try{ localStorage.setItem(GEMINI_MODEL_KEY, model); }catch(e){} }
+  }).then(function(json){ if(timer) clearTimeout(timer); return json; }, function(e){ if(timer) clearTimeout(timer); throw e; });
 }
 function geminiParse(text, names, key, labels){
   var prompt=window.GostopVoice?window.GostopVoice.commandPrompt(text, names, labels||[]):String(text||'');
@@ -3299,7 +3315,7 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
-var APP_BUILD='20261205a';
+var APP_BUILD='20261205b';
 function freshHold(){
   if(RO) return true;
   if(view==='s1'||view==='s2'||view==='s3') return true;
