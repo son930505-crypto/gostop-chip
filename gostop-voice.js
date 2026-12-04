@@ -277,7 +277,71 @@
     return out;
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, matchPlayer: matchPlayer, koNumber: koNumber };
+  function optNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Math.floor(+v);
+    if (!isFinite(n) || n < 0) return null;
+    return n;
+  }
+  function asBool(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
+
+  // Gemini JSON을 화면 칸에 넣는 값으로 바꾼다. 정산은 하지 않는다.
+  function aiJsonToVoice(json, names) {
+    json = json || {};
+    names = (names || []).map(function (n) { return String(n); });
+    var applied = [], missed = [];
+    var winnerName = String(json.winner || '').trim();
+    var wm = winnerName ? matchPlayer(winnerName, names) : { index: -1, ambiguous: false };
+    var out = {
+      heard: '',
+      winner: wm.index >= 0 ? names[wm.index] : null,
+      winnerIndex: wm.index,
+      score: optNum(json.score),
+      go: optNum(json.go),
+      shake: optNum(json.shake),
+      bomb: optNum(json.bomb),
+      giveup: asBool(json.giveup),
+      pi: asBool(json.pi),
+      gwang: asBool(json.gwang),
+      meong: asBool(json.meong),
+      gobak: asBool(json.gobak),
+      bakWho: { pi: null, gwang: null, meong: null, gobak: null },
+      applied: applied,
+      missed: missed
+    };
+    if (wm.index >= 0) applied.push('승자 ' + names[wm.index]);
+    else if (winnerName) missed.push('승자 이름을 참가자와 맞추지 못했어요');
+    else if (wm.ambiguous) missed.push('승자가 여러 명과 비슷해요');
+    if (out.score !== null) applied.push('점수 ' + out.score);
+    if (out.go !== null) applied.push('고 ' + out.go);
+    if (out.shake !== null) applied.push('흔들기 ' + out.shake);
+    if (out.bomb !== null) applied.push('폭탄 ' + out.bomb);
+    if (out.giveup) applied.push('총통 포기');
+    function who(flag, key, label) {
+      if (!out[flag]) return;
+      applied.push(label);
+      var spoken = String(json[key] || '').trim();
+      if (!spoken) return;
+      var m = matchPlayer(spoken, names);
+      if (m.index >= 0 && m.index !== out.winnerIndex) out.bakWho[flag] = m.index;
+      else if (spoken) missed.push(label + ' 대상을 참가자와 맞추지 못했어요');
+    }
+    who('pi', 'piWho', '피박');
+    who('gwang', 'gwangWho', '광박');
+    who('meong', 'meongWho', '멍박');
+    who('gobak', 'gobakWho', '고박');
+    var unk = json.unknown;
+    if (Array.isArray(unk)) {
+      var words = unk.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+      if (words.length) missed.push('못 알아들은 말: ' + words.join(', '));
+    }
+    if (out.score === null && out.go === null && !out.pi && !out.gwang && !out.meong && !out.gobak && out.shake === null && out.bomb === null && !out.giveup && out.winnerIndex < 0) {
+      missed.push('점수·고·박을 찾지 못했어요');
+    }
+    return out;
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
