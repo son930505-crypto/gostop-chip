@@ -230,6 +230,9 @@ function liveBak(p, name) {
   assert(p.missed.join('|').indexOf('없는 이름') < 0, '없는 이름 아님 ' + s + ' ' + p.missed.join('|'));
 });
 assert(V.matchPlayer('미경', live).index === 0 && V.parseVoiceScore('미경4점', live).winner === '미경', '미경 매칭');
+var mix = V.parseVoiceScore('세훈6점 미경 피박 준석 피박광박', ['세훈', '미경', '준석']);
+function mixBak(name) { var i = ['세훈', '미경', '준석'].indexOf(name); return (mix.baks || []).filter(function (b) { return b.idx === i; })[0]; }
+assert(mix.winner === '세훈' && mix.score === 6 && mixBak('미경').pi && !mixBak('미경').gwang && mixBak('준석').pi && mixBak('준석').gwang, '세훈6점 미경 피박 준석 피박광박 ' + JSON.stringify(mix.baks));
 var bomb1 = V.parseVoiceScore('세훈 3점 폭탄', ['세훈', '준석', '미경']);
 assert(bomb1.winner === '세훈' && bomb1.score === 3 && bomb1.bomb === 1 && bomb1.shake === null, '폭탄 한 번 ' + JSON.stringify(bomb1));
 ['세훈 3점 폭탄 2번', '세훈 3점 폭탄 두번', '세훈 3점 폭탄 두 번'].forEach(function (s) {
