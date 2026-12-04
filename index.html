@@ -1532,7 +1532,7 @@ function RULES(){
 }
 
 function render(){
-  if (view !== 's3' && !(st && (st.voiceItem||st.voiceButton))) voiceConfirmCleanup();
+  if (view !== 's3' && !(st && (st.voiceItem||st.voiceButton||st.voiceUi))) voiceConfirmCleanup();
   if (RO) return renderRO();
   try{ hBtns(); }catch(e){}
   var m=$('mult');
@@ -2136,6 +2136,94 @@ function wakeListen(){
   };
   try{ rec.start(); }catch(e){ if(wakeRec===rec) wakeRec=null; }
 }
+function voiceUiDanger(label, kind){
+  var s=String(label||'').replace(/[^\uAC00-\uD7A3a-zA-Z0-9]/g,'');
+  if(kind==='field'||kind==='check') return true;
+  return /새게임|되돌|계산|정산|반영|초기화|무효|만원|늘리기|줄이기/.test(s);
+}
+function voiceEls(){
+  var list=[];
+  function on(el){
+    if(!el||el.disabled) return false;
+    var r=el.getBoundingClientRect();
+    if(r.width<2||r.height<2) return false;
+    var cs=window.getComputedStyle(el);
+    return cs.visibility!=='hidden' && cs.display!=='none';
+  }
+  function push(el, label, kind){
+    label=String(label||'').replace(/\s+/g,' ').trim();
+    if(!label||label.length>48) return;
+    list.push({el:el, label:label, kind:kind, danger:voiceUiDanger(label, kind)});
+  }
+  [].forEach.call(document.querySelectorAll('button'), function(b){
+    if(!on(b)) return;
+    var kind=b.classList.contains('pick')?'chip':(b.classList.contains('nsm')||b.classList.contains('nsp')?'step':'button');
+    push(b, b.getAttribute('aria-label')||b.textContent, kind);
+  });
+  [].forEach.call(document.querySelectorAll('label.ck'), function(lb){
+    var inp=lb.querySelector('input');
+    if(!on(lb)&&!(inp&&on(inp))) return;
+    push(inp||lb, lb.textContent, 'check');
+  });
+  [].forEach.call(document.querySelectorAll('.numstep input'), function(inp){
+    if(!on(inp)) return;
+    var cap=inp.parentNode&&inp.parentNode.previousElementSibling;
+    push(inp, cap?cap.textContent:inp.id, 'field');
+  });
+  return list;
+}
+function voiceRunUi(c, value){
+  if(!c||!c.el) return;
+  if(c.kind==='field' && value!==null && value!==undefined){
+    c.el.value=value;
+    try{ c.el.dispatchEvent(new Event('input',{bubbles:true})); c.el.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){}
+    return;
+  }
+  try{ c.el.click(); }catch(e){}
+}
+function voiceFindUi(act){
+  var list=voiceEls(), found=null;
+  list.forEach(function(c){
+    if(found) return;
+    if(c.kind===act.kind && String(c.label).replace(/\s/g,'')===String(act.label).replace(/\s/g,'')) found=c;
+  });
+  return found;
+}
+function voiceTryUi(text){
+  if(!window.GostopVoice||!window.GostopVoice.matchVoiceUi) return false;
+  var list=voiceEls();
+  var m=window.GostopVoice.matchVoiceUi(text, list.map(function(c){ return {label:c.label, kind:c.kind}; }));
+  if(m.ambiguous&&m.ambiguous.length>1){
+    var msg='어느 쪽인가요? '+m.ambiguous.slice(0,3).map(function(i){ return list[i].label; }).join(', ');
+    st.voiceHeard=text; st.voiceApplied=[]; st.voiceMiss=[msg]; st.voiceAsk=false; st.voiceItem=false; st.voiceButton=false;
+    render(); voiceSpeak(msg);
+    return true;
+  }
+  if(!(m.index>=0)) return false;
+  var c=list[m.index];
+  if(c.danger){ voiceOfferUi(c, m.value, text); return true; }
+  voiceRunUi(c, m.value);
+  st.voiceHeard=text; st.voiceApplied=[c.label+' 했어요']; st.voiceMiss=[];
+  render(); voiceSpeak(String(c.label).replace(/\s/g,'').slice(0,12)+' 했어요');
+  return true;
+}
+function voiceOfferUi(c, value, text){
+  var short=String(c.label).replace(/\(.*\)/,'').replace(/[^\uAC00-\uD7A3a-zA-Z0-9 ]/g,'').trim();
+  var q=c.kind==='field'&&value!==null ? (short+' 칸을 '+value+'로 할까요?') : (c.kind==='check' ? (short+'을 체크할까요?') : (short+'를 누를까요?'));
+  st.voiceUi=true;
+  st.voiceUiAct={label:c.label, kind:c.kind, value:value, askText:q};
+  st.voiceAsk=true; st.voiceAskText=q; st.voiceConfirm=true; st.voiceConfirmNote='';
+  st.voiceHeard=text||''; st.voiceApplied=[]; st.voiceMiss=[];
+  voiceConfirmArmTimer();
+  render();
+  voiceSpeak(q);
+  voiceConfirmListen();
+}
+function voiceRunUiAct(act){
+  var c=voiceFindUi(act);
+  if(!c) return voiceItemSay('그 버튼이 지금은 없어요');
+  voiceRunUi(c, act.value);
+}
 function voiceMissHeard(text){
   var msg='못 알아들었어요: '+(text||'');
   st.voiceHeard=text||''; st.voiceApplied=[]; st.voiceMiss=[msg]; st.voiceAsk=false; st.voiceItem=false;
@@ -2153,7 +2241,7 @@ function wakeHeard(text){
     return;
   }
   wakeClearFollow();
-  voiceFromSpeech(gate.text, true);
+  voiceFromSpeech(gate.text, true, true);
 }
 var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
@@ -2237,8 +2325,11 @@ function voiceUseParsed(text, parsed, note, asMiss){
     if(!btn && parsed && /^(calc|next|undo|start)$/.test(parsed.itemKind||'')) btn={kind:parsed.itemKind, heard:text};
     if(btn&&btn.kind){ voiceOfferButton(btn); return; }
     var probe=window.GostopVoice.parseVoiceScore(text, names);
+    var handish=probe.winnerIndex>=0 || probe.seatWinner || (probe.deadIndexes&&probe.deadIndexes.length);
+    var uiCue=/선택|체크|눌러|해줘|전체화면|기록보기|새게임|계산|정산|되돌|다음/.test(String(text).replace(/\s/g,''));
+    if((uiCue || !handish) && voiceTryUi(text)) return;
     var empty=probe.winnerIndex<0 && probe.score===null && probe.go===null && !probe.pi && !probe.gwang && !probe.meong && !probe.gobak && !(probe.deadIndexes&&probe.deadIndexes.length) && probe.shake===null && probe.bomb===null && !probe.giveup;
-    if(empty){ voiceMissHeard(text); return; }
+    if(empty){ if(st.voiceFromWake || !wakeHot) voiceMissHeard(text); return; }
   }
   if(window.GostopVoice&&g&&text){
     var rule=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
@@ -2318,9 +2409,10 @@ function voiceUseParser(text, why){
   var parsed=window.GostopVoice.parseVoiceScore(text,(g.players||[]).map(function(p){ return p.name; }));
   voiceUseParsed(parsed.heard||text, parsed, why, true);
 }
-function voiceFromSpeech(text, whole){
+function voiceFromSpeech(text, whole, fromWake){
   if(!g) return;
   st.voiceWhole=!!whole;
+  st.voiceFromWake=!!fromWake;
   var names=(g.players||[]).map(function(p){ return p.name; });
   var key=geminiKey();
   if(!navigator.onLine) return voiceUseParser(text,'오프라인이라 규칙으로 채웠어요');
@@ -2403,7 +2495,7 @@ function curRes(){
 }
 function voiceAskHtml(){
   if(!st||!st.voiceAsk) return '';
-  if(view!=='s3' && !st.voiceItem && !st.voiceButton) return '';
+  if(view!=='s3' && !st.voiceItem && !st.voiceButton && !st.voiceUi) return '';
   var hint=st.voiceConfirm?'말로 어·응·해, 또는 아니·취소. 버튼도 돼요.':(st.voiceConfirmNote||'버튼으로 정해 주세요');
   var title=st.voiceAskText||'이대로 점수를 반영할까요?';
   return '<div class="box" id="voiceconfirm"><h2 id="voiceask">'+esc(title)+'</h2><p id="voiceaskhint">'+esc(hint)+'</p>'+
@@ -2437,7 +2529,7 @@ function voiceConfirmTimeout(){
   st.voiceConfirmNote='말이 없어서 버튼으로 정해 주세요';
   confirmOnly=false;
   if(confirmRec){ var rec=confirmRec; confirmRec=null; try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
-  if(view==='s3' || (st&&(st.voiceItem||st.voiceButton))) render();
+  if(view==='s3' || (st&&(st.voiceItem||st.voiceButton||st.voiceUi))) render();
 }
 function voiceConfirmListen(){
   if(wakeRec||confirmRec||!st||!st.voiceConfirm) return;
@@ -2471,7 +2563,7 @@ function voiceConfirmOpen(){
 }
 function voiceConfirmHeard(text){
   if(!st||!st.voiceConfirm||!window.GostopVoice) return;
-  if(view!=='s3' && !st.voiceItem && !st.voiceButton) return;
+  if(view!=='s3' && !st.voiceItem && !st.voiceButton && !st.voiceUi) return;
   var j=window.GostopVoice.judgeVoiceConfirm(text);
   if(j==='yes') return voiceConfirmYes();
   if(j==='no') return voiceConfirmNo();
@@ -2494,15 +2586,22 @@ function voiceConfirmYes(){
     voiceButtonRun(b);
     return;
   }
+  if(st&&st.voiceUi){
+    var u=st.voiceUiAct;
+    st.voiceUi=false; st.voiceAsk=false; st.voiceAskText=''; st.voiceUiAct=null;
+    voiceConfirmCleanup();
+    voiceRunUiAct(u);
+    return;
+  }
   if(view!=='s3') return;
   if(st){ st.voiceAsk=false; st.voiceConfirm=false; }
   voiceConfirmCleanup();
   applyIt();
 }
 function voiceConfirmNo(){
-  var item=st&&(st.voiceItem||st.voiceButton);
+  var item=st&&(st.voiceItem||st.voiceButton||st.voiceUi);
   if(st){
-    st.voiceAsk=false; st.voiceConfirm=false; st.voiceItem=false; st.voiceButton=false; st.voiceAskText=''; st.voiceItemAct=null; st.voiceButtonAct=null;
+    st.voiceAsk=false; st.voiceConfirm=false; st.voiceItem=false; st.voiceButton=false; st.voiceUi=false; st.voiceAskText=''; st.voiceItemAct=null; st.voiceButtonAct=null; st.voiceUiAct=null;
     st.voiceMiss=[item?'적용하지 않았어요.':'적용하지 않았어요. 뒤로 가서 고치거나, 이대로 반영을 누르세요'];
   }
   voiceConfirmCleanup();

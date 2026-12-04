@@ -610,7 +610,57 @@
     return { kind: kind, heard: heard };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton };
+  function uiNorm(s) {
+    return String(s || '').replace(/[^\uAC00-\uD7A3a-zA-Z0-9]/g, '');
+  }
+  function uiStrip(s) {
+    return s.replace(/(눌러줘|눌러주세요|눌러|해줘|해주세요|켜줘|꺼줘|선택해|체크해)$/, '')
+      .replace(/(켜|꺼|선택|체크|를|을|이|가|은|는|의)$/, '');
+  }
+  function uiNumber(spoken) {
+    var m = spoken.match(/(\d+)(?:점|번|개|회)/);
+    if (m) return { n: parseInt(m[1], 10), token: m[0] };
+    var words = ['열', '아홉', '여덟', '일곱', '여섯', '다섯', '하나', '둘', '셋', '넷', '한', '두', '세', '네'];
+    var map = { '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
+    for (var i = 0; i < words.length; i++) {
+      var token = words[i] + '(?:점|번|개|회)';
+      var re = new RegExp(words[i] + '(?:점|번|개|회)');
+      var mm = spoken.match(re);
+      if (mm) return { n: map[words[i]], token: mm[0] };
+    }
+    return null;
+  }
+  function uiScore(q, label) {
+    if (!q || !label) return 0;
+    if (q === label) return 100;
+    if (label.indexOf(q) === 0) return 90;
+    if (q.length >= 2 && label.indexOf(q) >= 0) return 80;
+    if (q.length >= 2 && label.length >= 2 && q.indexOf(label) >= 0) return 75;
+    if (q.length >= 2 && label.length >= 2 && editDist(q, label) <= 1) return 70;
+    return 0;
+  }
+  // 지금 보이는 조작의 글자와 맞춘다. controls: [{label, kind}]
+  function matchVoiceUi(text, controls) {
+    controls = controls || [];
+    var spoken = uiNorm(text);
+    var num = uiNumber(spoken);
+    var q = uiStrip(num ? spoken.replace(num.token, '') : spoken);
+    var pool = controls.map(function (c, i) { return { i: i, c: c, s: uiScore(q, uiNorm(c.label)) }; });
+    if (num) pool = pool.filter(function (x) { return x.c.kind === 'field'; });
+    pool = pool.filter(function (x) { return x.s >= 70; });
+    pool.sort(function (a, b) { return b.s - a.s; });
+    if (!pool.length) return { index: -1, value: num ? num.n : null, ambiguous: [] };
+    var top = pool[0].s;
+    var tied = pool.filter(function (x) { return x.s === top; });
+    if (tied.length > 1) {
+      var same = {};
+      tied.forEach(function (x) { same[uiNorm(x.c.label)] = 1; });
+      if (Object.keys(same).length > 1) return { index: -1, value: num ? num.n : null, ambiguous: tied.map(function (x) { return x.i; }) };
+    }
+    return { index: pool[0].i, value: num ? num.n : null, ambiguous: [] };
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

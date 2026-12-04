@@ -73,6 +73,27 @@ assert(V.parseVoiceButton('되돌리기').kind === 'undo', '되돌리기');
 assert(V.parseVoiceButton('판 시작').kind === 'start' && V.parseVoiceButton('다음 판').kind === 'start', '판 시작');
 assert(V.parseVoiceButton('준석 죽음') === null, '죽음은 버튼 아님');
 assert(V.parseVoiceCommand('계산하기 눌러', ['준석']) === null, '계산하기는 판 명령 아님');
+var ui = [
+  { label: '⛶ 전체화면', kind: 'button' },
+  { label: '기록보기', kind: 'button' },
+  { label: '새게임', kind: 'button' },
+  { label: '계산하기', kind: 'button' },
+  { label: '점수 (고 보너스 빼고)', kind: 'field' },
+  { label: '고 몇 번?', kind: 'field' },
+  { label: '피박', kind: 'check' },
+  { label: '준석', kind: 'chip' }
+];
+assert(V.matchVoiceUi('전체화면', ui).index === 0, '전체화면');
+assert(V.matchVoiceUi('기록 보기', ui).index === 1, '기록보기');
+var sc = V.matchVoiceUi('점수 5점', ui);
+assert(sc.index === 4 && sc.value === 5, '점수 칸 ' + JSON.stringify(sc));
+var gof = V.matchVoiceUi('고 두 번', ui);
+assert(gof.index === 5 && gof.value === 2, '고 칸 ' + JSON.stringify(gof));
+assert(V.matchVoiceUi('피박 체크', ui).index === 6, '피박');
+assert(V.matchVoiceUi('준석 선택', ui).index === 7, '준석');
+assert(V.matchVoiceUi('없는버튼', ui).index === -1, '없음');
+var amb = V.matchVoiceUi('보기', [{ label: '기록보기', kind: 'button' }, { label: '충전내역보기', kind: 'button' }]);
+assert(amb.index === -1 && amb.ambiguous.length === 2, '애매 ' + JSON.stringify(amb));
 assert(V.judgeVoiceConfirm('') === null, '빈 말');
 
 var gaja3 = V.parseVoiceScore('철수 삼가자 다섯 점', names);
