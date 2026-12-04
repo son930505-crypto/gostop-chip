@@ -305,7 +305,7 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261204a') >= 0 && page.indexOf('name="gostop-build" content="20261204a"') >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205a') >= 0 && page.indexOf('name="gostop-build" content="20261205a"') >= 0 && page.indexOf("var APP_BUILD='20261205a'") >= 0, '음성 스크립트 버전');
 assert(page.indexOf('no-cache, no-store, must-revalidate') >= 0 && page.indexOf('function checkAppBuild') >= 0, '캐시 확인');
 assert(page.indexOf("view==='s1'||view==='s2'||view==='s3'") >= 0 && page.indexOf("localStorage.setItem(KEY") >= 0, '점수 입력 중 새로고침 금지, 게임은 저장');
 assert(V.matchPlayer('세운', members).index === 2 && V.matchPlayer('세후', members).index === 2, '세운·세후→세훈');
