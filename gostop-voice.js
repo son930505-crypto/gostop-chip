@@ -635,8 +635,9 @@
     return out;
   }
 
-  // 호출어는 문장 맨 앞에서만. 가운데의 심판은 잡담이라 깨우지 않는다.
-  var WAKE_WORDS = ['점수반영', '심판아', '심판님', '심판요', '심파나', '심파요', '심판', '신판', '심반', '심팔', '시판', '심편', '심평'];
+  // 정확한 심판·점수반영은 문장 어디든, 그중 마지막 뒤만 명령. 비슷한 발음은 맨 앞에서만.
+  var WAKE_ANY = ['점수반영', '심판아', '심판님', '심판요', '심판'];
+  var WAKE_START = ['심파나', '심파요', '신판', '심반', '심팔', '시판', '심편', '심평'];
   function takeWake(text) {
     var heard = norm(text);
     if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false, wakeWord: '' };
@@ -647,12 +648,20 @@
       map[compact.length] = i;
       compact += heard.charAt(i);
     }
-    var bestWord = '';
-    WAKE_WORDS.forEach(function (w) {
-      if (compact.indexOf(w) === 0 && w.length > bestWord.length) bestWord = w;
+    var bestAt = -1, bestWord = '';
+    function consider(w, at) {
+      if (at < 0) return;
+      if (at > bestAt || (at === bestAt && w.length > bestWord.length)) { bestAt = at; bestWord = w; }
+    }
+    WAKE_ANY.forEach(function (w) {
+      var from = 0, at;
+      while ((at = compact.indexOf(w, from)) >= 0) { consider(w, at); from = at + 1; }
     });
-    if (!bestWord) return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '' };
-    var end = bestWord.length;
+    WAKE_START.forEach(function (w) {
+      if (compact.indexOf(w) === 0) consider(w, 0);
+    });
+    if (bestAt < 0) return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '' };
+    var end = bestAt + bestWord.length;
     var heardEnd = (map[end - 1] || 0) + 1;
     var command = heard.slice(heardEnd).replace(/^[\s,]+/, '').trim();
     return { heard: heard, wake: true, command: command, wakeOnly: !command, wakeWord: bestWord };
@@ -669,12 +678,28 @@
     }
     return silent || { act: 'silent' };
   }
-  function wakeMissAllow(lastT, now, heard) {
+  function wakeMissHot(heard, names) {
+    var c = squash(norm(heard));
+    if (!c) return false;
+    if (/심판|점수반영|신판|심반|심팔|시판|심편|심평|심파/.test(c)) return true;
+    var i, n;
+    for (i = 0; i < (names || []).length; i++) {
+      n = squash(names[i]);
+      if (n && c.indexOf(n) >= 0) return true;
+    }
+    var aliases = Object.keys(MEMBER_ALIAS);
+    for (i = 0; i < aliases.length; i++) {
+      if (c.indexOf(aliases[i]) >= 0) return true;
+    }
+    return false;
+  }
+  function wakeMissAllow(lastT, now, heard, opts) {
     heard = String(heard || '').trim();
     lastT = +lastT || 0;
     now = +now || 0;
-    if (!heard) return { ok: false, t: lastT };
-    if (lastT && now - lastT < 5000) return { ok: false, t: lastT };
+    opts = opts || {};
+    if (squash(heard).length < 2) return { ok: false, t: lastT };
+    if (!wakeMissHot(heard, opts.names) && lastT && now - lastT < 15000) return { ok: false, t: lastT };
     return { ok: true, t: now };
   }
 
@@ -834,6 +859,15 @@
   function commandDecision(text, names, controls, geminiResult) {
     controls = controls || [];
     names = names || [];
+    var ppeokFirst = parseVoiceCommand(text, names);
+    if (ppeokFirst && (ppeokFirst.kind === 'cheot' || ppeokFirst.kind === 'yeon2' || ppeokFirst.kind === 'yeon3' || ppeokFirst.kind === 'final3')) {
+      var aiPpeok = null;
+      if (geminiResult && geminiResult.ok) aiPpeok = actionFromAi(aiJsonToVoice(geminiResult.json, names), controls);
+      if (aiPpeok && aiPpeok.type === 'item' && aiPpeok.kind === ppeokFirst.kind && !(ppeokFirst.whoIndex >= 0) && aiPpeok.whoIndex >= 0) {
+        return { source: 'ai', action: aiPpeok };
+      }
+      return { source: 'rule', action: { type: 'item', kind: ppeokFirst.kind, whoIndex: ppeokFirst.whoIndex, count: ppeokFirst.count } };
+    }
     if (geminiResult && geminiResult.ok) {
       var parsed = aiJsonToVoice(geminiResult.json, names);
       var act = actionFromAi(parsed, controls);
@@ -855,13 +889,32 @@
   }
 
   var COUNT_WORD = { '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
-  // 판 중 단독 명령. 점수·승리가 있으면 판 입력이지 명령이 아니다.
+  function normPpeok(s) {
+    var finalMarks = [], yeon3 = [];
+    s = String(s || '').replace(/최종3뻑|최종삼뻑|최종세뻑/g, function () { finalMarks.push(1); return '\u0001'; });
+    s = s.replace(/3연뻑|삼연뻑|세연뻑|삼벅|세벅|3벅|3뻑|삼뻑|세뻑/g, function () { yeon3.push(1); return '\u0002'; });
+    s = s.replace(/2연뻑|이연뻑|두연뻑|2연벅|연벅|연박|연뻑/g, '2연뻑')
+      .replace(/첫번째뻑|첵보|척박|첫박|첫빡|처뻑|첫벌|첫보|첫벅|첫뻑/g, '첫뻑');
+    return s.replace(/\u0002/g, '3연뻑').replace(/\u0001/g, '최종3뻑');
+  }
+  function nameTailCheot(compact, names) {
+    if (!/첫$/.test(compact) || /첫뻑$/.test(compact)) return false;
+    var base = compact.slice(0, -1), i, n;
+    for (i = 0; i < (names || []).length; i++) {
+      n = squash(names[i]);
+      if (n && base.slice(-n.length) === n) return true;
+    }
+    return false;
+  }
+  // 판 중 단독 명령. 점수·승리가 있으면 판 입력이지 명령이 아니다. 이름 뒤 첫뻑은 점수보다 앞선다.
   function parseVoiceCommand(text, names) {
     names = (names || []).map(function (n) { return String(n); });
     var heard = norm(text);
-    var compact = squash(heard);
+    var compact = normPpeok(squash(heard));
     if (!compact) return null;
-    if (/승리|이겼|이김|점/.test(compact)) return null;
+    var ppeokKind = /최종3뻑/.test(compact) ? 'final3' : (/3연뻑/.test(compact) ? 'yeon3' : (/2연뻑/.test(compact) ? 'yeon2' : ((/첫뻑/.test(compact) || nameTailCheot(compact, names)) ? 'cheot' : '')));
+    if (!ppeokKind && /(?:뻑|벅)/.test(compact) && !/광박|피박|멍박|고박|가자박/.test(compact)) ppeokKind = 'cheot';
+    if (!ppeokKind && /승리|이겼|이김|점/.test(compact)) return null;
     function countGe(src) {
       var m = src.match(/(\d+)개/);
       if (m) return parseInt(m[1], 10);
@@ -876,12 +929,9 @@
     var gwangDeath = /광팔이죽음|광팔이죽어|광팔이죽었/.test(compact);
     var gwangSell = !gwangDeath && !/광박/.test(compact) && (/광팔이/.test(compact) || (/광/.test(compact) && /개|팔/.test(compact)));
     var gwangN = gwangSell ? countGe(compact) : null;
-    if (gwangDeath || (gwangSell && gwangN === 0)) kind = 'gpdead';
+    if (ppeokKind) kind = ppeokKind;
+    else if (gwangDeath || (gwangSell && gwangN === 0)) kind = 'gpdead';
     else if (gwangSell) kind = 'gwang';
-    else if (/최종3뻑|최종삼뻑|최종세뻑/.test(compact)) kind = 'final3';
-    else if (/3연뻑|삼연뻑|세연뻑|3뻑|삼뻑|세뻑/.test(compact)) kind = 'yeon3';
-    else if (/2연뻑|이연뻑|두연뻑|연뻑/.test(compact)) kind = 'yeon2';
-    else if (/첫뻑|첫번째뻑/.test(compact)) kind = 'cheot';
     else if (/벌금/.test(compact)) kind = 'fine';
     else if (/멍청이/.test(compact)) kind = 'fool';
     else if (/죽음|죽어|죽었/.test(compact)) kind = 'dead';
@@ -889,10 +939,7 @@
     var body = compact
       .replace(/점수반영|심판아|심판님|심판요|심판/g, ' ')
       .replace(/광팔이죽음|광팔이죽어|광팔이죽었|광팔이/g, ' ')
-      .replace(/최종3뻑|최종삼뻑|최종세뻑/g, ' ')
-      .replace(/3연뻑|삼연뻑|세연뻑|3뻑|삼뻑|세뻑/g, ' ')
-      .replace(/2연뻑|이연뻑|두연뻑|연뻑/g, ' ')
-      .replace(/첫뻑|첫번째뻑/g, ' ')
+      .replace(/최종3뻑|3연뻑|2연뻑|첫뻑|뻑|벅/g, ' ')
       .replace(/벌금|멍청이/g, ' ')
       .replace(/죽음|죽어|죽었/g, ' ');
     if (kind === 'gwang' || kind === 'gpdead') {
@@ -1281,9 +1328,18 @@
     return list;
   }
   function geminiModelMissing(status, message) {
-    if (status === 404 || status === 503 || status === 429) return true;
-    if (/시간 초과|timeout|aborted|abort/i.test(String(message || ''))) return true;
-    return /no longer available|is not available|not found|not supported|unknown model|invalid model|NOT_FOUND/i.test(String(message || ''));
+    message = String(message || '');
+    if (/api key|API_KEY_INVALID/i.test(message)) return false;
+    if (status === 404 || status === 503 || status === 429 || status === 400) return true;
+    if (/시간 초과|timeout|aborted|abort|invalid argument/i.test(message)) return true;
+    return /no longer available|is not available|not found|not supported|unknown model|invalid model|NOT_FOUND/i.test(message);
+  }
+  // 2.5는 thinkingBudget 0. 그 이후 Flash는 thinkingBudget을 400으로 거절하므로 thinkingLevel만 보낸다.
+  function geminiThinking(model) {
+    var m = String(model || '');
+    if (m.indexOf('gemini-2.5') === 0) return { thinkingBudget: 0 };
+    if (m.indexOf('lite') >= 0) return { thinkingLevel: 'MINIMAL' };
+    return { thinkingLevel: 'LOW' };
   }
   // 404·503·429·시간 초과면 남은 예산 안에서 다음 모델. 키 오류는 멈춘다.
   function geminiRunModels(opts) {
@@ -1313,7 +1369,7 @@
     return step(0);
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

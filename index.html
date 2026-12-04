@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="gostop-build" content="20261205d">
+<meta name="gostop-build" content="20261205e">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -1368,7 +1368,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js?v=20261205d"></script>
+<script src="gostop-voice.js?v=20261205e"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -2373,7 +2373,8 @@ function voiceMissHeard(text){
 }
 function voiceLogWakeMiss(text, alts){
   var now=Date.now();
-  var allow=window.GostopVoice&&GostopVoice.wakeMissAllow?GostopVoice.wakeMissAllow(wakeMissAt, now, text):{ok:!!String(text||'').trim(), t:now};
+  var names=(g&&g.players||[]).map(function(p){ return p.name; });
+  var allow=window.GostopVoice&&GostopVoice.wakeMissAllow?GostopVoice.wakeMissAllow(wakeMissAt, now, text, {names:names}):{ok:String(text||'').trim().length>=2, t:now};
   if(!allow.ok) return;
   wakeMissAt=allow.t;
   voiceErrAdd({ kind:'wake-miss', heard:String(text||''), alts:alts||[], screen:voiceScreenName(), t:allow.t, summary:'호출어 없음', failed:true, version:voicePageVersion() });
@@ -2431,21 +2432,27 @@ function geminiReadJson(data){
   if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
   return JSON.parse(t);
 }
-function geminiGenerateOne(model, prompt, schema, key, ms){
+function geminiRequestBody(model, prompt, schema, simple){
+  var gen={responseMimeType:'application/json', responseSchema:schema};
+  if(!simple){
+    var think=window.GostopVoice&&GostopVoice.geminiThinking?GostopVoice.geminiThinking(model):null;
+    if(think) gen.thinkingConfig=think;
+  }
+  return {contents:[{role:'user',parts:[{text:prompt}]}], generationConfig:gen};
+}
+function geminiGenerateOne(model, prompt, schema, key, ms, simple){
   var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
   var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, ms||4000):null;
   function clear(){ if(timer) clearTimeout(timer); }
   var url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key);
-  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl?ctrl.signal:undefined,body:JSON.stringify({
-    contents:[{role:'user',parts:[{text:prompt}]}],
-    generationConfig:{responseMimeType:'application/json',responseSchema:schema,thinkingConfig:{thinkingBudget:0}}
-  })}).then(function(r){
+  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl?ctrl.signal:undefined,body:JSON.stringify(geminiRequestBody(model, prompt, schema, simple))}).then(function(r){
     if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){
       clear();
       var msg=''; try{ msg=(body&&body.error&&body.error.message)||''; }catch(e){}
+      if(!simple && r.status===400 && !/api key|API_KEY_INVALID/i.test(msg)) return geminiGenerateOne(model, prompt, schema, key, Math.min(ms||4000, 4000), true);
       var err=new Error('gemini');
       err.reason=geminiErrText(r.status, body);
-      err.modelMissing=window.GostopVoice&&GostopVoice.geminiModelMissing?GostopVoice.geminiModelMissing(r.status, msg):(r.status===404||r.status===503||r.status===429);
+      err.modelMissing=window.GostopVoice&&GostopVoice.geminiModelMissing?GostopVoice.geminiModelMissing(r.status, msg):(r.status===404||r.status===503||r.status===429||r.status===400);
       err.retry=!!err.modelMissing;
       throw err;
     });
@@ -3394,7 +3401,7 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
-var APP_BUILD='20261205d';
+var APP_BUILD='20261205e';
 function freshHold(){
   if(RO) return true;
   if(view==='s1'||view==='s2'||view==='s3') return true;
