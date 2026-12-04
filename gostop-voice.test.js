@@ -82,4 +82,16 @@ var mat = V.parseVoiceScore('맞가자 다섯 점', names);
 assert(mat.score === 5 && mat.go === null && mat.gobak === false && mat.missed.join(' ').indexOf('맞가자') < 0, '맞가자 ' + mat.missed.join('|'));
 assert(V.parseVoiceScore('다섯 점 이고', names).go === 2, '이고는 그대로');
 
+var mis = V.parseVoiceScore('1번 2가자 3점 승리', ['1번', '2번', '3번', '4번']);
+assert(mis.winnerIndex === 0 && mis.score === 3 && mis.go === 2, '1번이 승자 ' + JSON.stringify(mis));
+assert(mis.winner === '1번' && mis.seatWinner, '앞자리 승자');
+var mis2 = V.parseVoiceScore('1번 2가자 3점 승리', ['철수', '영희', '민수', '지영']);
+assert(mis2.winnerIndex === 0 && mis2.score === 3 && mis2.go === 2, '이름과 번호 ' + JSON.stringify(mis2));
+var mis3 = V.parseVoiceScore('1번 2고 3점 승리', ['1번', '2번', '3번', '4번']);
+assert(mis3.winnerIndex === 0 && mis3.go === 2 && mis3.score === 3, '2고도 3번이 아님');
+var deadOnly = V.parseVoiceScore('2번 죽음', ['철수', '영희', '민수', '지영']);
+assert(deadOnly.deadIndexes.length === 1 && deadOnly.deadIndexes[0] === 1 && deadOnly.winnerIndex < 0, '2번 죽음 ' + JSON.stringify(deadOnly));
+var deadWin = V.parseVoiceScore('1번 승리 2번 죽음 5점', ['1번', '2번', '3번', '4번']);
+assert(deadWin.winnerIndex === 0 && deadWin.deadIndexes[0] === 1 && deadWin.score === 5, '승자와 죽음 ' + JSON.stringify(deadWin));
+
 console.log('ok gostop-voice');
