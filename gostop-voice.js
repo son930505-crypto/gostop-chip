@@ -398,7 +398,21 @@
     return { heard: heard, wake: true, command: command, wakeOnly: !command };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake };
+  // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
+  function judgeVoiceConfirm(text) {
+    var compact = squash(norm(text));
+    if (!compact) return null;
+    if (compact.indexOf('점수반영') === 0) compact = compact.slice('점수반영'.length);
+    if (!compact) return null;
+    if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
+    if (/^(반영|적용)하지/.test(compact)) return 'no';
+    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요') return 'yes';
+    if (/^(어)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
+    if (/^(응|네|예|그래|좋아)(요)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
+    return null;
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

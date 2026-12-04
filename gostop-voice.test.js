@@ -56,4 +56,15 @@ var wakeName = V.takeWake('점수 반영 철수 승리 5점');
 assert(wakeName.wake && wakeName.command.indexOf('철수') === 0, '호출어 뒤 이름 ' + wakeName.command);
 assert(V.parseVoiceScore(wakeName.command, names).winner === '철수' && V.parseVoiceScore(wakeName.command, names).score === 5, '호출어 뒤 점수');
 
+['어 반영해', '반영해', '적용해', '응', '네', '네 반영해'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'yes', '긍정 ' + s + ' ' + V.judgeVoiceConfirm(s));
+});
+['아니', '아니요', '취소', '다시', '취소해줘'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'no', '부정 ' + s + ' ' + V.judgeVoiceConfirm(s));
+});
+assert(V.judgeVoiceConfirm('점수반영') === null, '호출어는 답이 아님');
+assert(V.judgeVoiceConfirm('1번 다섯 점') === null, '점수 말은 답이 아님');
+assert(V.judgeVoiceConfirm('어떻게') === null, '어 로 시작하는 다른 말');
+assert(V.judgeVoiceConfirm('') === null, '빈 말');
+
 console.log('ok gostop-voice');

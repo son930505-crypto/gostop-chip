@@ -68,6 +68,8 @@ a.aichange{display:inline-block;margin-top:6px;font-size:15px;color:#9fd;text-de
 #wakestatus{text-align:center;font-size:16px;margin:2px 0 0;color:#f5c542;font-weight:800}
 #wakestatus.wakehot{color:#fff;background:#e63946;border-radius:10px;padding:8px}
 #wakenote{font-size:14px}
+#voiceconfirm h2{color:#111}
+#voiceaskhint{font-size:16px;color:#333;margin:0 0 8px}
 .small{font-size:17px;padding:10px;margin-top:6px}
 .finerow{display:flex;gap:3px;margin-top:6px;align-items:center;justify-content:center}.finerow .flab{font-size:15px;font-weight:700;color:#7a2e2e;white-space:nowrap}.finerow button{margin:0;padding:6px 0;font-size:19px;width:30px;flex:none;background:#7a2e2e;color:#fff;border-radius:10px}.finerow .fn{min-width:22px;font-size:20px;font-weight:700;text-align:center}
 .gpcard{display:flex;align-items:center;justify-content:center;gap:4px;font-size:15px;font-weight:700;margin-top:6px;color:#333}.gpcard input{width:20px;height:20px}
@@ -1530,6 +1532,7 @@ function RULES(){
 }
 
 function render(){
+  if (view !== 's3') voiceConfirmCleanup();
   if (RO) return renderRO();
   try{ hBtns(); }catch(e){}
   var m=$('mult');
@@ -2102,6 +2105,7 @@ function wakeListen(){
 }
 function wakeHeard(text){
   if(!window.GostopVoice||!g||!text) return;
+  if(st&&st.voiceConfirm){ voiceConfirmHeard(text); return; }
   var hit=window.GostopVoice.takeWake(text);
   if(!wakeHot){
     if(!hit.wake) return;
@@ -2198,6 +2202,7 @@ function voiceOpenHand(parsed){
     return;
   }
   toS3();
+  if(view==='s3') voiceConfirmOpen();
 }
 function voiceUseParser(text, why){
   if(!window.GostopVoice||!g) return;
@@ -2287,8 +2292,97 @@ function curRes(){
     seon: curSeon(),
     gwangs:[] }); // 광값은 카드·판 끝 화면 +/-에서 이미 정산 (이중 정산 안 함)
 }
+function voiceAskHtml(){
+  if(!st||!st.voiceAsk||view!=='s3') return '';
+  var hint=st.voiceConfirm?'말로 반영해·응·네, 또는 아니·취소·다시. 버튼도 돼요.':(st.voiceConfirmNote||'버튼으로 정해 주세요');
+  return '<div class="box" id="voiceconfirm"><h2 id="voiceask">이대로 점수를 반영할까요?</h2><p id="voiceaskhint">'+esc(hint)+'</p>'+
+    '<div class="row"><button type="button" class="b1" id="voiceyes" onclick="voiceConfirmYes()">반영</button><button type="button" class="b3" id="voiceno" onclick="voiceConfirmNo()">취소</button></div></div>';
+}
+function voiceSpeak(text){
+  try{
+    if(!window.speechSynthesis||!window.SpeechSynthesisUtterance) return;
+    var u=new SpeechSynthesisUtterance(text);
+    u.lang='ko-KR';
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+var voiceConfirmTimer=null, confirmRec=null, confirmOnly=false;
+function voiceConfirmCleanup(){
+  clearTimeout(voiceConfirmTimer); voiceConfirmTimer=null;
+  if(st) st.voiceConfirm=false;
+  confirmOnly=false;
+  if(confirmRec){ var rec=confirmRec; confirmRec=null; try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+}
+function voiceConfirmArmTimer(){
+  clearTimeout(voiceConfirmTimer);
+  voiceConfirmTimer=setTimeout(voiceConfirmTimeout, 10000);
+}
+function voiceConfirmTimeout(){
+  voiceConfirmTimer=null;
+  if(!st||!st.voiceConfirm) return;
+  st.voiceConfirm=false;
+  st.voiceConfirmNote='말이 없어서 버튼으로 정해 주세요';
+  confirmOnly=false;
+  if(confirmRec){ var rec=confirmRec; confirmRec=null; try{ rec.onend=function(){}; (rec.abort||rec.stop).call(rec); }catch(e){} }
+  if(view==='s3') render();
+}
+function voiceConfirmListen(){
+  if(wakeRec||confirmRec||!st||!st.voiceConfirm) return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR) return;
+  confirmOnly=true;
+  var rec=new SR(); confirmRec=rec;
+  rec.lang='ko-KR'; rec.continuous=true; rec.interimResults=false;
+  rec.onresult=function(ev){
+    var i=ev.resultIndex||0;
+    for(;i<ev.results.length;i++){
+      if(!ev.results[i].isFinal) continue;
+      var text=''; try{ text=ev.results[i][0].transcript; }catch(e){}
+      voiceConfirmHeard(text);
+    }
+  };
+  rec.onend=function(){
+    if(confirmRec===rec) confirmRec=null;
+    if(!confirmOnly||!st||!st.voiceConfirm) return;
+    setTimeout(function(){ if(confirmOnly&&st&&st.voiceConfirm) voiceConfirmListen(); }, 300);
+  };
+  try{ rec.start(); }catch(e){ if(confirmRec===rec) confirmRec=null; }
+}
+function voiceConfirmOpen(){
+  if(!st||view!=='s3') return;
+  st.voiceAsk=true; st.voiceConfirm=true; st.voiceConfirmNote='';
+  voiceConfirmArmTimer();
+  render();
+  voiceSpeak('이대로 점수를 반영할까요?');
+  voiceConfirmListen();
+}
+function voiceConfirmHeard(text){
+  if(!st||!st.voiceConfirm||view!=='s3'||!window.GostopVoice) return;
+  var j=window.GostopVoice.judgeVoiceConfirm(text);
+  if(j==='yes') return voiceConfirmYes();
+  if(j==='no') return voiceConfirmNo();
+  voiceConfirmArmTimer();
+  st.voiceConfirmNote='못 알아들었어요. 반영해, 응, 네 / 아니, 취소, 다시';
+  render();
+}
+function voiceConfirmYes(){
+  if(view!=='s3') return;
+  if(st){ st.voiceAsk=false; st.voiceConfirm=false; }
+  voiceConfirmCleanup();
+  applyIt();
+}
+function voiceConfirmNo(){
+  if(st){
+    st.voiceAsk=false; st.voiceConfirm=false;
+    st.voiceMiss=['적용하지 않았어요. 뒤로 가서 고치거나, 이대로 반영을 누르세요'];
+  }
+  voiceConfirmCleanup();
+  if(view==='s3') render();
+}
 function renderS3(){
-  var r=curRes(), h='<div class="box"><h2>'+(r.ppeokNWin?'최종3뻑 승: 결과 확인':r.ppeokWin?'3연뻑 승: 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>'+voiceNoteHtml();
+  var r=curRes(), h=voiceAskHtml()+'<div class="box"><h2>'+(r.ppeokNWin?'최종3뻑 승: 결과 확인':r.ppeokWin?'3연뻑 승: 결과 확인':r.chongtong?'총통 승: 결과 확인':'3단계: 결과 확인')+'</h2>'+voiceNoteHtml();
   var liveFinal=(g.pks||[]).filter(function(x){ return x.src==='live' && x.i===st.w && ((r.ppeokNWin && x.finalLive) || (r.ppeokWin && !r.ppeokNWin && x.yeonLive && x.level>=3)); })[0];
   if ((r.ppeokNWin || (r.ppeokWin && !r.ppeokNWin)) && liveFinal){
     h+='<p class="note" id="finalpaid">'+(r.ppeokNWin?'이 5점':'이 '+liveFinal.points+'점')+'은 뻑을 체크할 때 이미 보유머니에서 빠졌어요.</p>';
@@ -2339,6 +2433,8 @@ function renderS3(){
   app.innerHTML=h;
 }
 function applyIt(){
+  voiceConfirmCleanup();
+  if(st) st.voiceAsk=false;
   var evq=g.evNow&&L.EVENTS.filter(function(e){ return e.id===g.evNow; })[0];
   if (evq && st.evWin===undefined) return alert('이벤트 '+evq.title+': 성공한 사람이나 「아무도 못 함」을 골라 주세요');
   var evw=st.evWin, evOut=Object.assign({}, st.dead||{}, st.rest||{});
