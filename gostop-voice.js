@@ -425,7 +425,7 @@
       seatWinner: false,
       itemKind: (function () {
         var k = String(json.command || '').trim();
-        return { dead: 1, gpdead: 1, gwang: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
+        return { dead: 1, gpdead: 1, gwang: 1, cheot: 1, yeon2: 1, yeon3: 1, final3: 1, fine: 1, fool: 1, calc: 1, next: 1, undo: 1, start: 1 }[k] ? k : '';
       })(),
       itemWho: (function () {
         var w = String(json.commandWho || '').trim();
@@ -507,7 +507,7 @@
     if (!compact) return null;
     if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
     if (/^(반영|적용)하지/.test(compact)) return 'no';
-    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요') return 'yes';
+    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요' || compact === '어' || compact === '해' || compact === '해줘') return 'yes';
     if (/^(어)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
     if (/^(응|네|예|그래|좋아)(요)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
     return null;
@@ -580,7 +580,25 @@
     return { kind: kind, whoIndex: who ? who.idx : -1, whoName: who ? who.name : '', count: count, heard: heard };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand };
+  // 화면에 있는 버튼을 누르라는 말. 점수 문장이나 판 중 명령이 아니면 null.
+  function parseVoiceButton(text) {
+    var heard = norm(text);
+    var c = squash(heard).replace(/점수반영|심판아|심판님|심판요|심판/g, '');
+    if (!c) return null;
+    var stripped = c.replace(/(를|을)?(눌러줘|눌러주세요|눌러|해줘|해주세요)$/, '');
+    function hit(s) {
+      if (/^(계산하기|계산해|정산해|정산하기)$/.test(s)) return 'calc';
+      if (/^(다음판|판시작|판끝|점수넣기)$/.test(s)) return 'start';
+      if (/^다음$/.test(s)) return 'next';
+      if (/^(되돌리기|되돌려|방금것되돌리기|방금거되돌려)$/.test(s)) return 'undo';
+      return null;
+    }
+    var kind = hit(c) || hit(stripped);
+    if (!kind) return null;
+    return { kind: kind, heard: heard };
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

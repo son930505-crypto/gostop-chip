@@ -65,6 +65,14 @@ assert(V.parseVoiceScore(wakeName.command, names).winner === '철수' && V.parse
 assert(V.judgeVoiceConfirm('점수반영') === null, '호출어는 답이 아님');
 assert(V.judgeVoiceConfirm('1번 다섯 점') === null, '점수 말은 답이 아님');
 assert(V.judgeVoiceConfirm('어떻게') === null, '어 로 시작하는 다른 말');
+assert(V.judgeVoiceConfirm('어') === 'yes' && V.judgeVoiceConfirm('응') === 'yes' && V.judgeVoiceConfirm('해') === 'yes', '짧은 긍정');
+assert(V.parseVoiceButton('계산하기 눌러').kind === 'calc', '계산하기 눌러');
+assert(V.parseVoiceButton('계산하기 해줘').kind === 'calc' && V.parseVoiceButton('계산해').kind === 'calc' && V.parseVoiceButton('정산해').kind === 'calc', '계산 말');
+assert(V.parseVoiceButton('다음').kind === 'next', '다음');
+assert(V.parseVoiceButton('되돌리기').kind === 'undo', '되돌리기');
+assert(V.parseVoiceButton('판 시작').kind === 'start' && V.parseVoiceButton('다음 판').kind === 'start', '판 시작');
+assert(V.parseVoiceButton('준석 죽음') === null, '죽음은 버튼 아님');
+assert(V.parseVoiceCommand('계산하기 눌러', ['준석']) === null, '계산하기는 판 명령 아님');
 assert(V.judgeVoiceConfirm('') === null, '빈 말');
 
 var gaja3 = V.parseVoiceScore('철수 삼가자 다섯 점', names);
