@@ -305,7 +305,13 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261205a') >= 0 && page.indexOf('name="gostop-build" content="20261205a"') >= 0 && page.indexOf("var APP_BUILD='20261205a'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205c') >= 0 && page.indexOf('name="gostop-build" content="20261205c"') >= 0 && page.indexOf("var APP_BUILD='20261205c'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf("GEMINI_MODEL='gemini-2.5-flash'") < 0 && page.indexOf('geminiRunModels') >= 0 && page.indexOf('gostop_gemini_model') >= 0, '모델은 후보를 순서대로');
+assert(V.GEMINI_MODELS.join(',') === 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash-lite', '모델 후보');
+assert(V.geminiModelOrder('').join(',') === V.GEMINI_MODELS.join(','), '기억 없으면 기본 순서');
+assert(V.geminiModelOrder('gemini-2.5-flash-lite').join(',') === 'gemini-2.5-flash-lite,gemini-flash-latest,gemini-flash-lite-latest', '기억한 모델이 먼저');
+assert(V.geminiModelMissing(404, '') && V.geminiModelMissing(400, 'This model models/gemini-2.5-flash is no longer available'), '없는 모델');
+assert(!V.geminiModelMissing(401, 'API key not valid') && !V.geminiModelMissing(429, 'quota'), '다른 오류는 넘어가지 않음');
 assert(page.indexOf('no-cache, no-store, must-revalidate') >= 0 && page.indexOf('function checkAppBuild') >= 0, '캐시 확인');
 assert(page.indexOf("view==='s1'||view==='s2'||view==='s3'") >= 0 && page.indexOf("localStorage.setItem(KEY") >= 0, '점수 입력 중 새로고침 금지, 게임은 저장');
 assert(V.matchPlayer('세운', members).index === 2 && V.matchPlayer('세후', members).index === 2, '세운·세후→세훈');
@@ -429,4 +435,55 @@ assert(V.VOICE_ERR_URL === 'https://ntfy.sh/gostop-voicelog-d2190cb839099977', '
 assert(verrPage.indexOf("fetch('https://ntfy.sh/gostop-voicelog-d2190cb839099977', {method:'POST', body:body})") >= 0, '헤더 없이 POST');
 assert(verrPage.indexOf('자동 전송') >= 0 && verrPage.indexOf('미전송') >= 0 && verrPage.indexOf("!=='0'") >= 0, '전송 토글 기본 켜짐');
 
-console.log('ok gostop-voice');
+var annSay = '수현 총5점으로. 총 +20,000원입니다.';
+var ann = V.addVoiceError([], { kind: 'announce', text: annSay, heard: '미경 3점승 세훈 피박', screen: '결과 확인', t: 50, version: '20261205b' });
+assert(ann.length === 1 && ann[0].kind === 'announce' && ann[0].text === annSay && ann[0].heard === '미경 3점승 세훈 피박' && ann[0].sent === false, '결과알림 저장');
+assert(V.addVoiceError([], { kind: 'announce', text: '  ' }).length === 0, '빈 결과알림은 안 남김');
+var annBody = V.voiceErrPayload(ann[0], '20261205b');
+assert(annBody.kind === 'announce' && annBody.text === annSay && annBody.heard === ann[0].heard && annBody.screen === '결과 확인' && annBody.t === 50 && annBody.version === '20261205b', '결과알림 전송 본문');
+assert(annBody.bal === undefined && annBody.pay === undefined && annBody.amount === undefined && Object.keys(annBody).sort().join(',') === 'heard,kind,screen,t,text,version', '결과알림에 잔액 필드 없음');
+assert(V.voiceErrText(ann).indexOf('결과알림') >= 0 && V.voiceErrText(ann).indexOf(annSay) >= 0, '복사문에 결과알림');
+assert(verrPage.indexOf('voiceLogAnnounce') >= 0 && verrPage.indexOf('verrannlab') >= 0 && verrPage.indexOf('결과알림') >= 0, '탭에 결과알림');
+function geminiMiss(){ var e = new Error('gemini'); e.modelMissing = true; return Promise.reject(e); }
+var geminiTried = [], geminiRemembered = '';
+V.geminiRunModels({
+  budgetMs: 12000,
+  now: function () { return 0; },
+  call: function (model) {
+    geminiTried.push(model);
+    if (model === 'gemini-flash-latest') return geminiMiss();
+    return Promise.resolve({ ok: model });
+  },
+  remember: function (model) { geminiRemembered = model; }
+}).then(function (json) {
+  assert(geminiTried.join(',') === 'gemini-flash-latest,gemini-flash-lite-latest' && geminiRemembered === 'gemini-flash-lite-latest' && json.ok === geminiRemembered, '404면 다음 모델 ' + geminiTried.join(','));
+  return V.geminiRunModels({
+    saved: 'gemini-flash-lite-latest',
+    budgetMs: 12000,
+    now: function () { return 0; },
+    call: function () { var e = new Error('gemini'); e.reason = '키가 잘못됨'; return Promise.reject(e); }
+  });
+}).then(function () { throw new Error('키 오류인데 통과'); }, function (e) {
+  assert(e.reason === '키가 잘못됨', '키 오류는 중단 ' + (e && e.reason));
+  var clock = 0;
+  return V.geminiRunModels({
+    budgetMs: 3000,
+    minLeft: 800,
+    now: function () { return clock; },
+    call: function () { clock = 2500; return geminiMiss(); }
+  });
+}).then(function () { throw new Error('시간 초과인데 통과'); }, function (e) {
+  assert(e.reason === '시간 초과', '예산이 없으면 다음 모델 안 함 ' + (e && e.reason));
+  return V.geminiRunModels({
+    models: ['a', 'b'],
+    budgetMs: 5000,
+    now: function () { return 0; },
+    call: function () { return geminiMiss(); }
+  });
+}).then(function () { throw new Error('전부 실패인데 통과'); }, function (e) {
+  assert(e.reason === '모델을 쓸 수 없어요', '후보가 모두 없으면 규칙으로 ' + (e && e.reason));
+  console.log('ok gostop-voice');
+}).catch(function (e) {
+  console.error(e);
+  process.exit(1);
+});

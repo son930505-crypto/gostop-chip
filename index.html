@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="gostop-build" content="20261205a">
+<meta name="gostop-build" content="20261205c">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -108,6 +108,8 @@ label.ck input{width:28px;height:28px}
 .calc b{font-size:24px}
 .warn{color:#c00;font-size:18px}
 .log{font-size:17px;border-bottom:1px solid #ddd;padding:8px 0}
+.log.verrann{background:#fff8e6;border-left:4px solid #e6a100;padding-left:8px}
+.verrannlab{display:inline-block;background:#e6a100;color:#222;font-weight:800;border-radius:8px;padding:0 6px;margin-right:6px}
 .numstep{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.numstep button{width:64px;min-width:64px;height:56px;margin:0;padding:0;font-size:28px;font-weight:800;touch-action:manipulation}.numstep input{flex:1;min-width:0;margin:0;text-align:center;font-size:24px;font-weight:800;height:56px;box-sizing:border-box}
 .stepper{display:flex;align-items:center;gap:10px}.stepper button{width:64px;margin:0;padding:10px}.stepper span{font-size:26px;font-weight:800;min-width:40px;text-align:center}
 details{background:#fff;color:#111;border-radius:16px;padding:14px;margin-bottom:12px;font-size:17px;line-height:1.6}
@@ -1364,7 +1366,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js?v=20261205a"></script>
+<script src="gostop-voice.js?v=20261205c"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -2358,8 +2360,9 @@ function wakeHeard(text, alts){
   wakeClearFollow();
   voiceFromSpeech(gate.text, true, true, alts);
 }
-var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL='gemini-2.5-flash';
+var GEMINI_KEY='gostop_gemini_key', GEMINI_MODEL_KEY='gostop_gemini_model';
 function geminiKey(){ try{ return localStorage.getItem(GEMINI_KEY)||''; }catch(e){ return ''; } }
+function geminiModelSaved(){ try{ return localStorage.getItem(GEMINI_MODEL_KEY)||''; }catch(e){ return ''; } }
 function geminiSchema(){
   var S=function(t){ return {type:t}; };
   return {type:'OBJECT', properties:{
@@ -2387,30 +2390,45 @@ function geminiErrText(status, body){
   if(status) return '오류 '+status+(msg?' '+msg.slice(0,40):'');
   return '네트워크 오류';
 }
-function geminiGenerate(prompt, schema, key, ms){
-  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, ms||12000):null;
-  var url='https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key);
+function geminiReadJson(data){
+  var parts=((data.candidates||[])[0]&&data.candidates[0].content&&data.candidates[0].content.parts)||[];
+  var t='', i;
+  for(i=parts.length-1;i>=0;i--){ if(parts[i]&&parts[i].text&&!parts[i].thought){ t=parts[i].text; break; } }
+  if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
+  return JSON.parse(t);
+}
+function geminiGenerateOne(model, prompt, schema, key, ctrl){
+  var url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key);
   return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl?ctrl.signal:undefined,body:JSON.stringify({
     contents:[{role:'user',parts:[{text:prompt}]}],
     generationConfig:{responseMimeType:'application/json',responseSchema:schema,thinkingConfig:{thinkingBudget:0}}
   })}).then(function(r){
-    if(timer) clearTimeout(timer);
-    if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){ var err=new Error('gemini'); err.reason=geminiErrText(r.status, body); throw err; });
+    if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(body){
+      var msg=''; try{ msg=(body&&body.error&&body.error.message)||''; }catch(e){}
+      var err=new Error('gemini');
+      err.reason=geminiErrText(r.status, body);
+      err.modelMissing=window.GostopVoice&&GostopVoice.geminiModelMissing?GostopVoice.geminiModelMissing(r.status, msg):(r.status===404);
+      throw err;
+    });
     return r.json();
-  }).then(function(data){
-    var parts=((data.candidates||[])[0]&&data.candidates[0].content&&data.candidates[0].content.parts)||[];
-    var t='';
-    for(var i=parts.length-1;i>=0;i--){ if(parts[i]&&parts[i].text&&!parts[i].thought){ t=parts[i].text; break; } }
-    if(!t){ var err=new Error('gemini'); err.reason='응답이 비었어요'; throw err; }
-    return JSON.parse(t);
-  }).catch(function(e){
-    if(timer) clearTimeout(timer);
+  }).then(geminiReadJson).catch(function(e){
     if(e&&e.reason) throw e;
     var err=new Error('gemini');
     err.reason=(e&&e.name==='AbortError')?'시간 초과':(e instanceof SyntaxError?'응답 형식 오류':'네트워크 오류');
     throw err;
   });
+}
+function geminiGenerate(prompt, schema, key, ms){
+  var budget=ms||12000;
+  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, budget):null;
+  var run=window.GostopVoice&&GostopVoice.geminiRunModels?GostopVoice.geminiRunModels:function(){ return geminiGenerateOne('gemini-flash-latest', prompt, schema, key, ctrl); };
+  return run({
+    saved:geminiModelSaved(),
+    budgetMs:budget,
+    call:function(model){ return geminiGenerateOne(model, prompt, schema, key, ctrl); },
+    remember:function(model){ try{ localStorage.setItem(GEMINI_MODEL_KEY, model); }catch(e){} }
+  }).then(function(json){ if(timer) clearTimeout(timer); return json; }, function(e){ if(timer) clearTimeout(timer); throw e; });
 }
 function geminiParse(text, names, key, labels){
   var prompt=window.GostopVoice?window.GostopVoice.commandPrompt(text, names, labels||[]):String(text||'');
@@ -3072,6 +3090,8 @@ function applyIt(){
   if (evw>=0 && evOut[evw] && !g.admin) return alert('죽은 사람·광팔이는 이벤트 성공자가 될 수 없어요');
   var r=curRes();
   var suhScore=st?st.score:null, suhGo=st?(+st.go||0):0, suhRound=(g.round||0)+1;
+  var announceHeard=(voiceCue&&voiceCue.heard)||(st&&st.voiceHeard)||'';
+  var announceScreen=voiceScreenName();
   if(voiceCue){
     var edited=!!(voiceCue.draft && voiceDraftNow()!==voiceCue.draft);
     voiceCueFinish({applied:true, edited:edited, screen:'결과 확인', command:voiceCue.command||'점수'});
@@ -3089,8 +3109,13 @@ function applyIt(){
   st={}; view='main'; delete g.evPending; // 판 반영 직후엔 팝업 안 띄움. 다음 판 죽음·광팔이 체크 후 maybeShowEvent
   var ai=L.allIn(g); if (!ai.length && !RO && evDraw()) g.evPending=evPick(); if (ai.length){ render(); if(evMsg) alert(evMsg); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; }   render(); if(evMsg&&!ai.length) alert(evMsg);
   var suhSay=suhyeonRoundSay(suhScore, suhGo, r, suhRound);
-  if(suhSay) voiceSpeak(suhSay);
+  if(suhSay){ voiceLogAnnounce(suhSay, announceHeard, announceScreen); voiceSpeak(suhSay); }
   return suhSay||'';
+}
+function voiceLogAnnounce(text, heard, screen){
+  text=String(text||'').trim();
+  if(!text) return;
+  voiceErrAdd({ kind:'announce', text:text, heard:String(heard||''), screen:screen||'결과 확인', t:Date.now(), version:voicePageVersion() });
 }
 function suhyeonRoundSay(score, go, r, handRound){
   if(!g||!r||!window.GostopVoice||!GostopVoice.suhyeonSay) return '';
@@ -3105,13 +3130,19 @@ function suhyeonRoundSay(score, go, r, handRound){
   });
   if(!won&&!mine) return '';
   var netHit=(g.lastHand&&g.lastHand.nets||[]).filter(function(x){ return String(x.name||'').replace(/\s/g,'')==='수현'; })[0];
-  var sides=GostopVoice.suhyeonSides?GostopVoice.suhyeonSides({ idx:idx, round:handRound, names:names, gws:g.gws, pks:g.pks, fines:g.fines, fools:g.fools }):[];
+  var allSides=GostopVoice.suhyeonSides?GostopVoice.suhyeonSides({ idx:idx, round:handRound, names:names, gws:g.gws, pks:g.pks, fines:g.fines, fools:g.fools }):[];
+  var fineAmt=0, sides=[];
+  allSides.forEach(function(s){
+    if(s.kind==='fine') fineAmt += s.out ? -(+s.amount||0) : (+s.amount||0);
+    else sides.push(s);
+  });
+  var net=netHit?netHit.amt-fineAmt:null;
   return GostopVoice.suhyeonSay({
     played:true, won:won, winnerName:g.players[r.winner]?g.players[r.winner].name:'',
     score:score, go:go||0, ppp:g.ppp,
     total:won?(r.total||0):(mine.pay||0),
     lines:won?lines:[mine],
-    sides:sides, net:netHit?netHit.amt:null
+    sides:sides, net:net
   });
 }
 
@@ -3133,6 +3164,13 @@ function renderVerr(){
     if(row.edited) tail+=' · 수정';
     if(row.failed) tail+=' · 실패';
     if(!row.sent) tail+=' · 미전송';
+    if(row.kind==='announce'){
+      h+='<div class="log verrann" id="verr'+i+'"><span class="verrannlab">결과알림</span><b>'+esc(when)+'</b> · '+esc(row.screen||'')+'<br>'+esc(row.text||'');
+      if(row.heard) h+='<br>들은 말: '+esc(row.heard);
+      if(!row.sent) h+='<br>미전송';
+      h+='</div>';
+      return;
+    }
     h+='<div class="log" id="verr'+i+'"><b>'+esc(when)+'</b> · '+esc(row.screen||'')+' · '+esc(row.command||'')+'<br>들은 말: '+esc(row.heard||'(없음)');
     if(row.alts&&row.alts.length>1) h+='<br>후보: '+esc(row.alts.join(' | '));
     h+='<br>요약: '+esc(row.summary||'')+'<br>못 알아들음: '+esc((row.missed||[]).join(' · '));
@@ -3299,7 +3337,7 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
-var APP_BUILD='20261205a';
+var APP_BUILD='20261205c';
 function freshHold(){
   if(RO) return true;
   if(view==='s1'||view==='s2'||view==='s3') return true;
