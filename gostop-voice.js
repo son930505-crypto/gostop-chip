@@ -22,8 +22,28 @@
     '일곱고': 7, '칠고': 7,
     '여덟고': 8, '팔고': 8,
     '아홉고': 9, '구고': 9,
-    '열고': 10, '십고': 10
+    '열고': 10, '십고': 10,
+    '원고': 1, '투고': 2, '포고': 4
   };
+  // '고'(영어 go) 벌금 때문에 '가자'로 바꿔 말한다. N가자 = 고 N번, 가자박 = 고박, 맞가자 = 맞고(칸 없음).
+  var GAJA_GO = {
+    '다섯가자': 5, '여섯가자': 6, '일곱가자': 7, '여덟가자': 8, '아홉가자': 9, '쓰리가자': 3,
+    '한가자': 1, '일가자': 1, '원가자': 1,
+    '두가자': 2, '이가자': 2, '투가자': 2,
+    '세가자': 3, '삼가자': 3,
+    '네가자': 4, '사가자': 4, '포가자': 4,
+    '오가자': 5, '육가자': 6, '칠가자': 7, '팔가자': 8, '구가자': 9,
+    '열가자': 10, '십가자': 10
+  };
+  function goFromGaja(compact) {
+    var m = compact.match(/(\d+)가자/);
+    if (m) return parseInt(m[1], 10);
+    var words = Object.keys(GAJA_GO).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < words.length; i++) {
+      if (compact.indexOf(words[i]) >= 0) return GAJA_GO[words[i]];
+    }
+    return null;
+  }
 
   function norm(s) {
     return String(s || '').replace(/[.,!?~·]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -75,6 +95,25 @@
     return n + cur;
   }
 
+  var SEATS = [
+    { i: 0, words: ['1번', '일번', '첫번째', '첫째'] },
+    { i: 1, words: ['2번', '이번', '두번째', '둘째'] },
+    { i: 2, words: ['3번', '삼번', '세번째', '셋째'] },
+    { i: 3, words: ['4번', '사번', '네번째', '넷째'] },
+    { i: 4, words: ['5번', '오번', '다섯번째', '다섯째'] },
+    { i: 5, words: ['6번', '육번', '여섯번째', '여섯째'] }
+  ];
+  function seatIndex(q, count) {
+    var i, j;
+    for (i = 0; i < SEATS.length; i++) {
+      if (SEATS[i].i >= count) continue;
+      for (j = 0; j < SEATS[i].words.length; j++) {
+        if (q === SEATS[i].words[j]) return SEATS[i].i;
+      }
+    }
+    return -1;
+  }
+
   function matchPlayer(spoken, names) {
     var q = squash(spoken);
     if (!q || !names || !names.length) return { index: -1, ambiguous: false };
@@ -85,9 +124,12 @@
       if (n === q) exact.push(i);
       else if (n.length >= 2 && q.length >= 2 && (n.indexOf(q) >= 0 || q.indexOf(n) >= 0 || editDist(n, q) <= 1)) loose.push(i);
     }
-    var pool = exact.length ? exact : loose;
-    if (pool.length === 1) return { index: pool[0], ambiguous: false };
-    if (pool.length > 1) return { index: -1, ambiguous: true };
+    if (exact.length === 1) return { index: exact[0], ambiguous: false };
+    if (exact.length > 1) return { index: -1, ambiguous: true };
+    var seat = seatIndex(q, names.length);
+    if (seat >= 0) return { index: seat, ambiguous: false };
+    if (loose.length === 1) return { index: loose[0], ambiguous: false };
+    if (loose.length > 1) return { index: -1, ambiguous: true };
     return { index: -1, ambiguous: false };
   }
 
@@ -123,6 +165,22 @@
       }
       if (at >= 0 && !used.some(function (u) { return at < u.end && at + n.length > u.start; })) {
         used.push({ start: at, end: at + n.length, idx: p.idx, name: names[p.idx] });
+      }
+    });
+    var seatWords = [];
+    SEATS.forEach(function (s) {
+      if (s.i >= names.length) return;
+      s.words.forEach(function (w) { seatWords.push({ w: w, i: s.i }); });
+    });
+    seatWords.sort(function (a, b) { return b.w.length - a.w.length; });
+    seatWords.forEach(function (s) {
+      var from = 0, at;
+      while ((at = compact.indexOf(s.w, from)) >= 0) {
+        if (!used.some(function (u) { return at < u.end && at + s.w.length > u.start; })) {
+          used.push({ start: at, end: at + s.w.length, idx: s.i, name: names[s.i] });
+          break;
+        }
+        from = at + s.w.length;
       }
     });
     used.sort(function (a, b) { return a.start - b.start; });
@@ -222,6 +280,7 @@
         if (compact.indexOf(words[wi]) >= 0) { go = GO_WORD[words[wi]]; break; }
       }
     }
+    if (go === null) go = goFromGaja(compact);
     if (go === null) {
       var g2 = compact.match(/고(?:를)?([가-힣]{1,3}|\d+)번/);
       if (g2) go = /^\d+$/.test(g2[1]) ? parseInt(g2[1], 10) : koNumber(g2[1]);
@@ -259,10 +318,12 @@
     flag('gwang', '광박', '광박');
     flag('meong', '멍박', '멍박');
     flag('gobak', '고박', '고박');
+    if (!out.gobak) flag('gobak', '가자박', '고박');
 
     var known = compact;
     nameHits.forEach(function (h) { known = known.split(squash(h.name)).join(' '); });
-    known = known.replace(/승리|이겼어|이겼|이김|이긴|점수|흔들기|흔들|폭탄|피박|광박|멍박|고박|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번|를|을|은|는|이|가/g, ' ');
+    known = known.replace(/승리|이겼어|이겼|이김|이긴|점수|흔들기|흔들|폭탄|피박|광박|멍박|고박|가자박|맞가자|맞고|총통포기|총통을포기|그리고|님이|님|에서|으로|해요|했어|점|고|번|를|을|은|는|이|가/g, ' ');
+    known = known.replace(new RegExp(Object.keys(GAJA_GO).sort(function (a, b) { return b.length - a.length; }).join('|') + '|\\d+가자', 'g'), ' ');
     known = known.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
     if (known && /[가-힣]{2,}/.test(known)) {
       known.split(' ').forEach(function (w) {
@@ -341,7 +402,40 @@
     return out;
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber };
+  // '점수반영' / '점수 반영'. 호출어만 있으면 command가 비고, 뒤에 말이 있으면 그 문장만 남긴다.
+  function takeWake(text) {
+    var heard = norm(text);
+    if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false };
+    var compact = '';
+    var map = [];
+    for (var i = 0; i < heard.length; i++) {
+      if (heard.charAt(i) === ' ') continue;
+      map[compact.length] = i;
+      compact += heard.charAt(i);
+    }
+    var at = compact.indexOf('점수반영');
+    if (at < 0) return { heard: heard, wake: false, command: '', wakeOnly: false };
+    var end = at + '점수반영'.length;
+    var heardEnd = (map[end - 1] || 0) + 1;
+    var command = heard.slice(heardEnd).replace(/^[\s]+/, '').trim();
+    return { heard: heard, wake: true, command: command, wakeOnly: !command };
+  }
+
+  // 확인창이 떠 있는 동안의 말. 'yes' | 'no' | null. 호출어만 있는 말은 답이 아니다.
+  function judgeVoiceConfirm(text) {
+    var compact = squash(norm(text));
+    if (!compact) return null;
+    if (compact.indexOf('점수반영') === 0) compact = compact.slice('점수반영'.length);
+    if (!compact) return null;
+    if (/^(아니(요|야|오)?|아냐|취소|다시|싫어|안돼|안해|안할|하지\s*마)/.test(compact)) return 'no';
+    if (/^(반영|적용)하지/.test(compact)) return 'no';
+    if (compact === '응' || compact === '네' || compact === '예' || compact === '그래' || compact === '좋아' || compact === '좋아요') return 'yes';
+    if (/^(어)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
+    if (/^(응|네|예|그래|좋아)(요)?(반영|적용)해(요|줘)?$/.test(compact)) return 'yes';
+    return null;
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
