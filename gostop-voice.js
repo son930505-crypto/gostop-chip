@@ -126,6 +126,7 @@
     }
     if (exact.length === 1) return { index: exact[0], ambiguous: false };
     if (exact.length > 1) return { index: -1, ambiguous: true };
+    if (/^(한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열)(번|회)$/.test(q)) return { index: -1, ambiguous: false };
     // '3점' '2가자'는 점수·고 횟수다. 이름이 '3번'이어도 자리로 붙이지 않는다.
     if (/점$|가자$|고$/.test(q) && seatIndex(q, names.length) < 0) return { index: -1, ambiguous: false };
     var seat = seatIndex(q, names.length);
@@ -422,6 +423,20 @@
       bakWho: { pi: null, gwang: null, meong: null, gobak: null },
       deadIndexes: dm.index >= 0 ? [dm.index] : [],
       seatWinner: false,
+      itemKind: (function () {
+        var k = String(json.command || '').trim();
+        return { dead: 1, gpdead: 1, cheot: 1, yeon2: 1, final3: 1, fine: 1, fool: 1 }[k] ? k : '';
+      })(),
+      itemWho: (function () {
+        var w = String(json.commandWho || '').trim();
+        if (!w) return -1;
+        var m = matchPlayer(w, names);
+        return m.index;
+      })(),
+      itemCount: (function () {
+        var n = optNum(json.commandCount);
+        return n === null ? 1 : n;
+      })(),
       applied: applied,
       missed: missed
     };
@@ -491,7 +506,51 @@
     return null;
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm };
+  var COUNT_WORD = { '한': 1, '하나': 1, '두': 2, '둘': 2, '세': 3, '셋': 3, '네': 4, '넷': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10 };
+  // 판 중 단독 명령. 점수·승리가 있으면 판 입력이지 명령이 아니다.
+  function parseVoiceCommand(text, names) {
+    names = (names || []).map(function (n) { return String(n); });
+    var heard = norm(text);
+    var compact = squash(heard);
+    if (!compact) return null;
+    if (/승리|이겼|이김|점/.test(compact)) return null;
+    var kind = null;
+    if (/광팔이죽음|광팔이죽어|광팔이죽었/.test(compact)) kind = 'gpdead';
+    else if (/최종3뻑|최종삼뻑|최종세뻑/.test(compact)) kind = 'final3';
+    else if (/2연뻑|이연뻑|두연뻑/.test(compact)) kind = 'yeon2';
+    else if (/첫뻑|첫번째뻑/.test(compact)) kind = 'cheot';
+    else if (/벌금/.test(compact)) kind = 'fine';
+    else if (/멍청이/.test(compact)) kind = 'fool';
+    else if (/죽음|죽어|죽었/.test(compact)) kind = 'dead';
+    else return null;
+    var body = compact
+      .replace(/광팔이죽음|광팔이죽어|광팔이죽었/g, ' ')
+      .replace(/최종3뻑|최종삼뻑|최종세뻑/g, ' ')
+      .replace(/2연뻑|이연뻑|두연뻑/g, ' ')
+      .replace(/첫뻑|첫번째뻑/g, ' ')
+      .replace(/벌금|멍청이/g, ' ')
+      .replace(/죽음|죽어|죽었/g, ' ');
+    var hits = findNames(body, names);
+    var who = hits.length ? hits[0] : null;
+    var count = 1;
+    if (kind === 'fine' || kind === 'fool') {
+      var spoken = body.match(/(한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열)(번|회)/);
+      if (spoken) count = COUNT_WORD[spoken[1]];
+      else {
+        var hoc = body.match(/(\d+)회/);
+        if (hoc) count = parseInt(hoc[1], 10);
+        else {
+          var seats = [], rm, re = /(\d+)번/g;
+          while ((rm = re.exec(body))) seats.push(parseInt(rm[1], 10));
+          if (seats.length >= 2) count = seats[1];
+        }
+      }
+      if (!(count > 0)) count = 1;
+    }
+    return { kind: kind, whoIndex: who ? who.idx : -1, whoName: who ? who.name : '', count: count, heard: heard };
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, judgeVoiceConfirm: judgeVoiceConfirm, parseVoiceCommand: parseVoiceCommand };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
