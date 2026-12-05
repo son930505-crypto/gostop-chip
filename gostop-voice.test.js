@@ -397,7 +397,7 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261205g') >= 0 && page.indexOf('name="gostop-build" content="20261205g"') >= 0 && page.indexOf("var APP_BUILD='20261205g'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205h') >= 0 && page.indexOf('name="gostop-build" content="20261205h"') >= 0 && page.indexOf("var APP_BUILD='20261205h'") >= 0, '음성 스크립트 버전');
 assert(page.indexOf('화면을 한 번 눌러 마이크 켜기') >= 0 && page.indexOf('wakeQueryMic') >= 0 && page.indexOf('voiceErrSentOnce') >= 0, '마이크 배너와 중복 전송 방지');
 assert(page.indexOf('maxAlternatives=5') >= 0 && page.indexOf("kind:'wake-miss'") >= 0 && page.indexOf('wakeScheduleRestart') >= 0 && page.indexOf('wakeRetryOnTap') >= 0, '호출어 후보·재시작');
 assert(page.indexOf("GEMINI_MODEL='gemini-2.5-flash'") < 0 && page.indexOf('geminiRunModels') >= 0 && page.indexOf('gostop_gemini_model') >= 0, '모델은 후보를 순서대로');
