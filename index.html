@@ -1547,7 +1547,7 @@ function render(){
   if (g && g.nextMult>1){ m.textContent='다음 판 x'+g.nextMult; m.classList.remove('hide'); } else m.classList.add('hide');
   if (view==='hist') { renderHist(); paintMicBanner(); return; }
   if (view==='verr') { renderVerr(); paintMicBanner(); return; }
-  if (!g) { renderSetup(); paintMicBanner(); save(); return; }
+  if (!g) { renderSetup(); paintMicBanner(); return; }
   if (view==='main') L.syncPpp(g, Date.now());
   ({share:renderShare, main:renderMain, s1:renderS1, s2:renderS2, s3:renderS3, log:renderLog, chg:renderChg, fine:renderFine, pk:renderPk, evh:renderEvh, end:renderEnd, set:renderSet, void:renderVoid})[view]();
   if (st && st.voiceAsk && view!=='s3' && app) app.insertAdjacentHTML('afterbegin', voiceAskHtml());
