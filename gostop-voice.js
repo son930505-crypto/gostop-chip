@@ -1270,6 +1270,7 @@
       kind: (raw.kind === 'announce' || raw.kind === 'wake-miss' || raw.kind === 'confirm') ? raw.kind : '',
       text: String(raw.text || ''),
       judge: String(raw.judge || ''),
+      voice: String(raw.voice || ''),
       version: String(raw.version || '')
     };
   }
@@ -1312,7 +1313,8 @@
         heard: String(row.heard || ''),
         screen: String(row.screen || ''),
         t: row.t || 0,
-        version: String(row.version || version || '')
+        version: String(row.version || version || ''),
+        voice: String(row.voice || '')
       };
     }
     if (row.kind === 'wake-miss') {
@@ -1381,7 +1383,8 @@
         return [
           (n + 1) + '. ' + when + ' · 결과알림 · 화면 ' + (row.screen || ''),
           '말한 문장: ' + (row.text || ''),
-          '들은 말: ' + (row.heard || '(없음)')
+          '들은 말: ' + (row.heard || '(없음)'),
+          '음성: ' + (row.voice || '(기본)')
         ].join('\n');
       }
       if (row.kind === 'wake-miss') {
@@ -1467,7 +1470,59 @@
     return step(0);
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
+  var TTS_RATE = 1.25;
+  var TTS_PITCH = 0.95;
+  function ttsVoiceBlob(v) {
+    return (String(v && v.name || '') + ' ' + String(v && v.voiceURI || '')).toLowerCase();
+  }
+  function ttsVoiceKo(v) {
+    var lang = String(v && v.lang || '').toLowerCase().replace('_', '-');
+    if (lang === 'ko' || lang === 'ko-kr' || lang.indexOf('ko-') === 0) return true;
+    return /ko-kr|한국어|korean/.test(ttsVoiceBlob(v));
+  }
+  function ttsVoiceGoogleKo(v) {
+    var blob = ttsVoiceBlob(v);
+    return blob.indexOf('google') >= 0 && (/한국|korean|ko-kr/.test(blob) || ttsVoiceKo(v));
+  }
+  function ttsPickMark(list, mark) {
+    var i, local = null;
+    for (i = 0; i < list.length; i++) {
+      if (ttsVoiceBlob(list[i]).indexOf(mark) < 0) continue;
+      if (list[i].localService === false) return list[i];
+      if (!local) local = list[i];
+    }
+    return local;
+  }
+  // 한국어 여성·고품질 음성을 고른다. 없으면 null이라 브라우저 기본 목소리로 말한다.
+  function pickTtsVoice(voices) {
+    var list = (voices || []).filter(function (v) { return v && ttsVoiceKo(v); });
+    var i;
+    for (i = 0; i < list.length; i++) {
+      if (ttsVoiceGoogleKo(list[i]) && list[i].localService === false) return list[i];
+    }
+    for (i = 0; i < list.length; i++) {
+      if (ttsVoiceGoogleKo(list[i])) return list[i];
+    }
+    var marks = ['ko-kr-x-kob', 'ko-kr-x-koc', 'ko-kr-x-kod', 'sunhi', 'yuna'];
+    var m, hit;
+    for (m = 0; m < marks.length; m++) {
+      hit = ttsPickMark(list, marks[m]);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  function ttsSpeakPlan(voices) {
+    var voice = pickTtsVoice(voices);
+    return {
+      lang: 'ko-KR',
+      rate: TTS_RATE,
+      pitch: TTS_PITCH,
+      voice: voice,
+      voiceName: voice ? String(voice.name || voice.voiceURI || '') : ''
+    };
+  }
+
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY, TTS_RATE: TTS_RATE, TTS_PITCH: TTS_PITCH, pickTtsVoice: pickTtsVoice, ttsSpeakPlan: ttsSpeakPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

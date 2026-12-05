@@ -523,8 +523,34 @@ var ann = V.addVoiceError([], { kind: 'announce', text: annSay, heard: '미경 3
 assert(ann.length === 1 && ann[0].kind === 'announce' && ann[0].text === annSay && ann[0].heard === '미경 3점승 세훈 피박' && ann[0].sent === false, '결과알림 저장');
 assert(V.addVoiceError([], { kind: 'announce', text: '  ' }).length === 0, '빈 결과알림은 안 남김');
 var annBody = V.voiceErrPayload(ann[0], '20261205b');
-assert(annBody.kind === 'announce' && annBody.text === annSay && annBody.heard === ann[0].heard && annBody.screen === '결과 확인' && annBody.t === 50 && annBody.version === '20261205b', '결과알림 전송 본문');
-assert(annBody.bal === undefined && annBody.pay === undefined && annBody.amount === undefined && Object.keys(annBody).sort().join(',') === 'heard,kind,screen,t,text,version', '결과알림에 잔액 필드 없음');
+assert(annBody.kind === 'announce' && annBody.text === annSay && annBody.heard === ann[0].heard && annBody.screen === '결과 확인' && annBody.t === 50 && annBody.version === '20261205b' && annBody.voice === '', '결과알림 전송 본문');
+assert(annBody.bal === undefined && annBody.pay === undefined && annBody.amount === undefined && Object.keys(annBody).sort().join(',') === 'heard,kind,screen,t,text,version,voice', '결과알림에 잔액 필드 없음');
+var annVoice = V.voiceErrPayload({ kind: 'announce', text: annSay, heard: '네', screen: '결과 확인', t: 51, version: '20261205f', voice: 'Google 한국의' });
+assert(annVoice.voice === 'Google 한국의' && annVoice.version === '20261205f', '결과알림에 고른 음성');
+assert(V.voiceErrText([{ kind: 'announce', text: annSay, heard: '네', voice: 'Google 한국의', screen: '결과 확인', t: 51 }]).indexOf('Google 한국의') >= 0, '복사문에 음성 이름');
+assert(V.TTS_RATE === 1.25 && V.TTS_PITCH === 0.95, '말하기 속도 1.25, 피치 0.95');
+function ttsVoice(name, uri, lang, local) { return { name: name, voiceURI: uri, lang: lang, localService: local }; }
+var ttsVoices = [
+  ttsVoice('영어', 'en-US', 'en-US', true),
+  ttsVoice('Yuna', 'com.apple.voice.compact.ko-KR.Yuna', 'ko-KR', true),
+  ttsVoice('Microsoft SunHi Online (Natural) - Korean (Korea)', 'Microsoft SunHi Online (Natural) - Korean (Korea)', 'ko-KR', false),
+  ttsVoice('한국어 남', 'ko-kr-x-ism-local', 'ko-KR', true),
+  ttsVoice('한국어 4', 'ko-KR-x-kod-local', 'ko-KR', true),
+  ttsVoice('한국어 3', 'ko-kr-x-koc-local', 'ko-KR', true),
+  ttsVoice('한국어 2', 'ko-kr-x-kob-local', 'ko-KR', true),
+  ttsVoice('Google 한국의', 'Google 한국의', 'ko-KR', false)
+];
+var ttsPlan = V.ttsSpeakPlan(ttsVoices);
+assert(ttsPlan.rate === 1.25 && ttsPlan.pitch === 0.95 && ttsPlan.lang === 'ko-KR' && ttsPlan.voiceName === 'Google 한국의', '네트워크 한국어가 우선 ' + ttsPlan.voiceName);
+assert(V.pickTtsVoice(ttsVoices.slice(0, 7)).voiceURI === 'ko-kr-x-kob-local', 'kob가 koc·kod·SunHi·Yuna보다 앞');
+assert(V.pickTtsVoice([ttsVoices[5], ttsVoices[4], ttsVoices[3]]).voiceURI === 'ko-kr-x-koc-local', 'koc가 kod보다 앞');
+assert(V.pickTtsVoice([ttsVoices[4], ttsVoices[2]]).voiceURI === 'ko-KR-x-kod-local', 'kod가 SunHi보다 앞');
+assert(V.pickTtsVoice([ttsVoices[1], ttsVoices[2]]).name.indexOf('SunHi') >= 0, 'SunHi가 Yuna보다 앞');
+assert(V.pickTtsVoice([ttsVoices[1]]) && V.pickTtsVoice([ttsVoices[1]]).name === 'Yuna', 'Yuna');
+assert(V.pickTtsVoice([ttsVoices[3], ttsVoices[0]]) === null && V.ttsSpeakPlan([ttsVoices[3]]).voice === null && V.ttsSpeakPlan([]).voiceName === '' && V.ttsSpeakPlan([]).rate === 1.25, '목록에 없으면 기본 목소리');
+var kobNet = ttsVoice('한국어 2 네트워크', 'ko-kr-x-kob-network', 'ko-KR', false);
+assert(V.pickTtsVoice([ttsVoice('한국어 2', 'ko-kr-x-kob-local', 'ko-KR', true), kobNet]) === kobNet, '같은 계열이면 네트워크');
+assert(verrPage.indexOf("speechSynthesis.addEventListener('voiceschanged', voiceTtsRefresh)") >= 0 && verrPage.indexOf('u.rate=plan.rate') >= 0 && verrPage.indexOf('u.pitch=plan.pitch') >= 0, '목소리 갱신과 재생 속도');
 assert(V.voiceErrText(ann).indexOf('결과알림') >= 0 && V.voiceErrText(ann).indexOf(annSay) >= 0, '복사문에 결과알림');
 assert(verrPage.indexOf('voiceLogAnnounce') >= 0 && verrPage.indexOf('verrannlab') >= 0 && verrPage.indexOf('결과알림') >= 0, '탭에 결과알림');
 function geminiMiss(){ var e = new Error('gemini'); e.modelMissing = true; return Promise.reject(e); }

@@ -2790,12 +2790,17 @@ function voiceSpeak(text, done){
     setTimeout(function(){
       if(gen!==voiceSpeakGen) return;
       if(!window.__voiceChunks) window.__voiceChunks=[];
+      var plan=voiceTtsPlan();
+      window.__voicePick=plan.voiceName||'';
       var last=parts.length-1;
       parts.forEach(function(chunk, n){
         window.__voiceChunks.push(chunk);
         try{
           var u=new SpeechSynthesisUtterance(chunk);
-          u.lang='ko-KR';
+          u.lang=plan.lang;
+          u.rate=plan.rate;
+          u.pitch=plan.pitch;
+          if(plan.voice) u.voice=plan.voice;
           if(n===last){ u.onend=finish; u.onerror=finish; }
           speechSynthesis.speak(u);
         }catch(e){ if(n===last) finish(); }
@@ -2803,6 +2808,30 @@ function voiceSpeak(text, done){
     }, 80);
   }catch(e){ finish(); }
 }
+var voiceTtsVoice=null;
+function voiceTtsRefresh(){
+  if(!window.speechSynthesis||!window.GostopVoice||!GostopVoice.pickTtsVoice) return;
+  try{
+    var list=speechSynthesis.getVoices()||[];
+    if(list.length) voiceTtsVoice=GostopVoice.pickTtsVoice(list);
+  }catch(e){}
+}
+function voiceTtsArm(){
+  voiceTtsRefresh();
+  if(!window.speechSynthesis) return;
+  try{
+    if(speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', voiceTtsRefresh);
+    else speechSynthesis.onvoiceschanged=voiceTtsRefresh;
+  }catch(e){}
+}
+function voiceTtsPlan(){
+  var voices=[];
+  try{ if(window.speechSynthesis&&speechSynthesis.getVoices) voices=speechSynthesis.getVoices()||[]; }catch(e){}
+  if(window.GostopVoice&&GostopVoice.ttsSpeakPlan&&voices.length) return GostopVoice.ttsSpeakPlan(voices);
+  if(voiceTtsVoice) return { lang:'ko-KR', rate:1.25, pitch:0.95, voice:voiceTtsVoice, voiceName:String(voiceTtsVoice.name||voiceTtsVoice.voiceURI||'') };
+  return { lang:'ko-KR', rate:1.25, pitch:0.95, voice:null, voiceName:'' };
+}
+voiceTtsArm();
 function voiceAskSpeak(q){
   if(wakeRec) wakePause();
   if(confirmRec){ var old=confirmRec; confirmRec=null; try{ old.onend=function(){}; (old.abort||old.stop).call(old); }catch(e){} }
@@ -3225,7 +3254,8 @@ function applyIt(){
 function voiceLogAnnounce(text, heard, screen){
   text=String(text||'').trim();
   if(!text) return;
-  voiceErrAdd({ kind:'announce', text:text, heard:String(heard||''), screen:screen||'결과 확인', t:Date.now(), version:voicePageVersion() });
+  var plan=voiceTtsPlan();
+  voiceErrAdd({ kind:'announce', text:text, heard:String(heard||''), screen:screen||'결과 확인', t:Date.now(), version:voicePageVersion(), voice:plan.voiceName||'' });
 }
 function suhyeonRoundSay(score, go, r, handRound){
   if(!g||!r||!window.GostopVoice||!GostopVoice.suhyeonSay) return '';
