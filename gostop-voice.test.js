@@ -73,6 +73,25 @@ assert(V.judgeVoiceConfirm('어') === 'yes' && V.judgeVoiceConfirm('응') === 'y
   assert(V.judgeVoiceConfirm(s) === 'no', '부정2 ' + s + ' ' + V.judgeVoiceConfirm(s));
 });
 assert(V.judgeVoiceConfirm('어 아니') === 'no' && V.judgeVoiceConfirm('응 취소') === 'no', '부정 우선');
+['넨', '내', '예스', '웅', '엉', '그러자', '오케', '동', 'ok', '맞아', '맞아요', '반영', '고', '고고', 'ㄱㄱ', '가', '가자', '당연', '확인', '내에', '네네', '네에', '에', '예에', '대', '때', '심판 네', '음 네', '어 좋아'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'yes', '긍정 확장 ' + s + ' ' + V.judgeVoiceConfirm(s));
+});
+['노', '틀렸어', '아냐'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'no', '부정 확장 ' + s);
+});
+assert(V.judgeVoiceConfirm('미경 5점') === null && V.judgeVoiceConfirm('1번 다섯 점') === null, '이름과 점수는 수정');
+assert(V.judgeVoiceConfirm('두가자') === null && V.judgeVoiceConfirm('2고') === null, '고 횟수는 긍정이 아님');
+assert(V.judgeVoiceConfirm('어떻게') === null && V.judgeVoiceConfirm('하고') === null && V.judgeVoiceConfirm('미경에') === null, '붙은 한 글자는 긍정이 아님');
+assert(V.confirmFromAlts(['글쎄', '네']) === 'yes', '후보 중 하나라도 긍정');
+assert(V.confirmFromAlts(['아니', '취소']) === 'no', '후보가 부정이면 부정');
+assert(V.confirmFromAlts(['미경 5점', '다섯 점']) === null, '후보가 수정 발화면 답이 아님');
+assert(V.confirmDecision('미경 5점', { ok: true, json: { intent: 'YES' } }) === null, '이름과 점수는 긍정으로 바꾸지 않음');
+var cf = V.voiceErrPayload({ kind: 'confirm', heard: '내에', alts: ['내에', '네'], judge: 'yes', screen: 's3', t: 9, version: '20261205f' });
+assert(cf.kind === 'confirm' && cf.heard === '내에' && cf.alts.join('|') === '내에|네' && cf.judge === 'yes' && cf.screen === 's3' && cf.version === '20261205f' && cf.bal === undefined, '확인 기록 전송 본문');
+var cfU = V.voiceErrPayload({ kind: 'confirm', heard: '흠', alts: ['흠'], screen: 's3', t: 10, version: '20261205f' });
+assert(cfU.judge === 'unknown', '판정 없으면 unknown');
+var cfTxt = V.voiceErrText([{ kind: 'confirm', heard: '흠', alts: ['흠', '에'], judge: 'unknown', screen: 's3', t: 10 }]);
+assert(cfTxt.indexOf('확인 대답') >= 0 && cfTxt.indexOf('unknown') >= 0 && cfTxt.indexOf('흠') >= 0, '확인 기록 문구');
 assert(V.isConfirmEcho('준석 광팔이 3개 반영할까요?', '준석 광팔이 3개 반영할까요?'), '질문 메아리');
 assert(!V.isConfirmEcho('응', '준석 광팔이 3개 반영할까요?'), '응은 메아리 아님');
 assert(!V.isConfirmEcho('반영해', '계산하기를 누를까요?'), '반영해는 메아리 아님');
@@ -236,6 +255,27 @@ var names4 = ['수현', '준석', '세훈', '미경'];
   assert(d.source === 'rule' && d.action.type === 'item' && d.action.kind === 'cheot' && d.action.whoIndex === 3, '첫뻑 동작 ' + s + ' ' + JSON.stringify(d));
 });
 assert(V.parseVoiceCommand('세훈 연벅', names4).kind === 'yeon2' && V.parseVoiceCommand('준석 삼벅', names4).kind === 'yeon3', '연뻑 별칭');
+var deadAi = V.commandDecision('미경 죽음', names4, [], { ok: true, json: { winner: '미경', score: 3, command: '' } });
+assert(deadAi.source === 'rule' && deadAi.action.type === 'item' && deadAi.action.kind === 'dead' && deadAi.action.whoIndex === 3, '죽음은 승자가 아님 ' + JSON.stringify(deadAi));
+['미경 죽었어', '미경 죽어', '미경 다이', '미경 빠짐'].forEach(function (s) {
+  var d = V.commandDecision(s, names4, [], { ok: false });
+  assert(d.action && d.action.kind === 'dead' && d.action.whoIndex === 3, '죽음 말 ' + s + ' ' + JSON.stringify(d));
+});
+var cheonDead = V.commandDecision('체온 죽음', names4, [], { ok: true, json: { winner: '미경', score: 1, command: '' } });
+assert(cheonDead.action.kind === 'dead' && cheonDead.action.whoIndex === 2, '메인 체온 죽음 ' + JSON.stringify(cheonDead));
+var mixed = V.commandDecision('미경 6점승 세훈 죽음', names4, [], { ok: true, json: { winner: '세훈', score: 6, command: '' } });
+assert(mixed.action.type === 'hand' && mixed.action.parsed.winner === '미경' && mixed.action.parsed.score === 6 && mixed.action.parsed.deadIndexes.indexOf(2) >= 0, '승자와 죽음 구분 ' + JSON.stringify(mixed.action.parsed));
+var onlyWin = V.aiJsonToVoice({ winner: '미경', score: -1, command: '' }, names4);
+assert(onlyWin.winner === '미경' && onlyWin.missed.join('|').indexOf('승자 이름을 참가자와 맞추지 못했어요') < 0, '있는 이름은 승자 실패가 아님');
+var wakeCmd = V.takeWake('죽음 선택을 한 시간 끝나 심판 미경 첫');
+assert(wakeCmd.wake && wakeCmd.command === '미경 첫', '중간 심판 ' + JSON.stringify(wakeCmd));
+var wakeCheot = V.commandDecision(wakeCmd.command, names4, [], { ok: false });
+assert(wakeCheot.action.kind === 'cheot' && wakeCheot.action.whoIndex === 3, '미경 첫은 첫뻑 ' + JSON.stringify(wakeCheot));
+var frontCheot = V.parseVoiceCommand('첫 미경', names4);
+assert(!frontCheot || frontCheot.kind !== 'cheot', '앞의 첫은 첫뻑 아님 ' + JSON.stringify(frontCheot));
+var dupA = V.addVoiceError([], { id: 'd1', t: 100, applied: false, screen: '메인', failed: true, heard: '같은말', summary: 'a' });
+var dupB = V.addVoiceError(dupA, { id: 'd2', t: 100, applied: false, screen: '메인', failed: true, heard: '같은말', summary: 'a' });
+assert(dupB.length === 1, '같은 시각·화면 기록은 한 번');
 var handN = ['세훈', '준석', '수현', '민수'];
 function bakOf(p, name) {
   var i = handN.indexOf(name);
@@ -343,7 +383,8 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261205e') >= 0 && page.indexOf('name="gostop-build" content="20261205e"') >= 0 && page.indexOf("var APP_BUILD='20261205e'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205f') >= 0 && page.indexOf('name="gostop-build" content="20261205f"') >= 0 && page.indexOf("var APP_BUILD='20261205f'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('화면을 한 번 눌러 마이크 켜기') >= 0 && page.indexOf('wakeQueryMic') >= 0 && page.indexOf('voiceErrSentOnce') >= 0, '마이크 배너와 중복 전송 방지');
 assert(page.indexOf('maxAlternatives=5') >= 0 && page.indexOf("kind:'wake-miss'") >= 0 && page.indexOf('wakeScheduleRestart') >= 0 && page.indexOf('wakeRetryOnTap') >= 0, '호출어 후보·재시작');
 assert(page.indexOf("GEMINI_MODEL='gemini-2.5-flash'") < 0 && page.indexOf('geminiRunModels') >= 0 && page.indexOf('gostop_gemini_model') >= 0, '모델은 후보를 순서대로');
 assert(V.GEMINI_MODELS.join(',') === 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash-lite', '모델 후보');
@@ -394,8 +435,10 @@ assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount ==
 assert(V.judgeConfirmIntent({ intent: 'YES' }) === 'yes' && V.judgeConfirmIntent({ intent: 'no' }) === 'no' && V.judgeConfirmIntent({ intent: 'Unclear' }) === 'unclear', 'intent 대소문자');
 assert(V.judgeConfirmIntent({ intent: 'MAYBE' }) === null && V.judgeConfirmIntent({}) === null, 'intent 없음');
 assert(V.confirmDecision('그렇게 하자', { ok: true, json: { intent: 'YES' } }) === 'yes', '뜻으로 긍정');
-assert(V.confirmDecision('응', { ok: true, json: { intent: 'UNCLEAR' } }) === 'unclear', '모르면 다시 물음');
-assert(V.confirmDecision('좋아', { ok: true, json: { intent: 'NO' } }) === 'no', '뜻이 우선');
+assert(V.confirmDecision('글쎄요', { ok: true, json: { intent: 'UNCLEAR' } }) === 'unclear', '모르면 다시 물음');
+assert(V.confirmDecision('응', { ok: true, json: { intent: 'UNCLEAR' } }) === 'yes', '응은 불명확보다 우선');
+assert(V.confirmDecision('좋아', { ok: true, json: { intent: 'NO' } }) === 'yes', '분명한 긍정 단어가 우선');
+assert(V.confirmDecision('글쎄', { ok: true, json: { intent: 'NO' } }) === 'no', '단어가 없으면 뜻');
 assert(V.confirmDecision('어 응 그래 반영해', { ok: false }) === 'yes', '실패하면 긍정 단어');
 assert(V.confirmDecision('아니 하지마 취소해 잠깐대기', { ok: false }) === 'no', '실패하면 부정 단어');
 assert(V.confirmDecision('응 취소', { ok: false }) === 'no' && V.confirmDecision('어 아니', null) === 'no', '단어는 부정 우선');
@@ -416,7 +459,7 @@ assert(aiPk.source === 'ai' && aiPk.action.kind === 'cheot' && aiPk.action.whoIn
 var aiFool = V.commandDecision('멍청이 물려', jun2, [], { ok: true, json: { command: 'fool', commandWho: '준석', commandCount: 2, score: -1, go: -1 } });
 assert(aiFool.source === 'ai' && aiFool.action.kind === 'fool' && aiFool.action.count === 2, 'Gemini 멍청이');
 var prefer = V.commandDecision('준석 죽음', jun2, [], { ok: true, json: { command: 'fine', commandWho: '준석', commandCount: 2, score: -1, go: -1 } });
-assert(prefer.source === 'ai' && prefer.action.kind === 'fine' && prefer.action.count === 2, 'Gemini가 규칙보다 우선');
+assert(prefer.source === 'rule' && prefer.action.kind === 'dead' && prefer.action.whoIndex === 0, '죽음 문장은 벌금으로 안 바뀜 ' + JSON.stringify(prefer));
 var fell = V.commandDecision('준석 죽음', jun2, [], { ok: false });
 assert(fell.source === 'rule' && fell.action.kind === 'dead' && fell.action.whoIndex === 0, '실패하면 규칙');
 var emptyAi = V.commandDecision('준석 죽음', jun2, [], { ok: true, json: { command: '', winner: '', score: -1, go: -1 } });
@@ -453,6 +496,7 @@ var verrUnk = V.parseVoiceScore('세훈 5점 없는사람 피박', ['세훈', '�
 assert(verrUnk.unknown && verrUnk.unknown.indexOf('없는사람') >= 0, 'unknown ' + JSON.stringify(verrUnk.unknown));
 var verrPage = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
 assert(verrPage.indexOf('id="verrbtn"') >= 0 && verrPage.indexOf('음성인식 오류기록') >= 0, '탭');
+assert(verrPage.indexOf("kind:'confirm'") >= 0 && verrPage.indexOf('voiceConfirmListen()') >= 0, '확인 대답 기록과 재시작');
 assert(verrPage.indexOf('전체 복사') >= 0 && verrPage.indexOf('navigator.share') >= 0 && verrPage.indexOf('기록 지우기') >= 0 && verrPage.indexOf("confirm('음성인식 오류기록을 모두 지울까요?')") >= 0, '복사·지우기');
 assert(verrPage.indexOf('gostop_voice_err_v1') >= 0 && verrPage.indexOf('GostopVoice.addVoiceError') >= 0, '저장은 추가 함수만');
 var verrBody = V.voiceErrPayload({
@@ -479,8 +523,61 @@ var ann = V.addVoiceError([], { kind: 'announce', text: annSay, heard: '미경 3
 assert(ann.length === 1 && ann[0].kind === 'announce' && ann[0].text === annSay && ann[0].heard === '미경 3점승 세훈 피박' && ann[0].sent === false, '결과알림 저장');
 assert(V.addVoiceError([], { kind: 'announce', text: '  ' }).length === 0, '빈 결과알림은 안 남김');
 var annBody = V.voiceErrPayload(ann[0], '20261205b');
-assert(annBody.kind === 'announce' && annBody.text === annSay && annBody.heard === ann[0].heard && annBody.screen === '결과 확인' && annBody.t === 50 && annBody.version === '20261205b', '결과알림 전송 본문');
-assert(annBody.bal === undefined && annBody.pay === undefined && annBody.amount === undefined && Object.keys(annBody).sort().join(',') === 'heard,kind,screen,t,text,version', '결과알림에 잔액 필드 없음');
+assert(annBody.kind === 'announce' && annBody.text === annSay && annBody.heard === ann[0].heard && annBody.screen === '결과 확인' && annBody.t === 50 && annBody.version === '20261205b' && annBody.voice === '', '결과알림 전송 본문');
+assert(annBody.bal === undefined && annBody.pay === undefined && annBody.amount === undefined && Object.keys(annBody).sort().join(',') === 'heard,kind,screen,t,text,version,voice', '결과알림에 잔액 필드 없음');
+var annVoice = V.voiceErrPayload({ kind: 'announce', text: annSay, heard: '네', screen: '결과 확인', t: 51, version: '20261205f', voice: 'Google 한국의' });
+assert(annVoice.voice === 'Google 한국의' && annVoice.version === '20261205f', '결과알림에 고른 음성');
+assert(V.voiceErrText([{ kind: 'announce', text: annSay, heard: '네', voice: 'Google 한국의', screen: '결과 확인', t: 51 }]).indexOf('Google 한국의') >= 0, '복사문에 음성 이름');
+assert(V.TTS_RATE === 1.25 && V.TTS_PITCH === 0.95, '말하기 속도 1.25, 피치 0.95');
+function ttsVoice(name, uri, lang, local) { return { name: name, voiceURI: uri, lang: lang, localService: local }; }
+var ttsVoices = [
+  ttsVoice('영어', 'en-US', 'en-US', true),
+  ttsVoice('Yuna', 'com.apple.voice.compact.ko-KR.Yuna', 'ko-KR', true),
+  ttsVoice('Microsoft SunHi Online (Natural) - Korean (Korea)', 'Microsoft SunHi Online (Natural) - Korean (Korea)', 'ko-KR', false),
+  ttsVoice('한국어 남', 'ko-kr-x-ism-local', 'ko-KR', true),
+  ttsVoice('한국어 4', 'ko-KR-x-kod-local', 'ko-KR', true),
+  ttsVoice('한국어 3', 'ko-kr-x-koc-local', 'ko-KR', true),
+  ttsVoice('한국어 2', 'ko-kr-x-kob-local', 'ko-KR', true),
+  ttsVoice('Google 한국의', 'Google 한국의', 'ko-KR', false)
+];
+var ttsPlan = V.ttsSpeakPlan(ttsVoices);
+assert(ttsPlan.rate === 1.25 && ttsPlan.pitch === 0.95 && ttsPlan.lang === 'ko-KR' && ttsPlan.voiceName === 'Google 한국의', '네트워크 한국어가 우선 ' + ttsPlan.voiceName);
+assert(V.pickTtsVoice(ttsVoices.slice(0, 7)).voiceURI === 'ko-kr-x-kob-local', 'kob가 koc·kod·SunHi·Yuna보다 앞');
+assert(V.pickTtsVoice([ttsVoices[5], ttsVoices[4], ttsVoices[3]]).voiceURI === 'ko-kr-x-koc-local', 'koc가 kod보다 앞');
+assert(V.pickTtsVoice([ttsVoices[4], ttsVoices[2]]).voiceURI === 'ko-KR-x-kod-local', 'kod가 SunHi보다 앞');
+assert(V.pickTtsVoice([ttsVoices[1], ttsVoices[2]]).name.indexOf('SunHi') >= 0, 'SunHi가 Yuna보다 앞');
+assert(V.pickTtsVoice([ttsVoices[1]]) && V.pickTtsVoice([ttsVoices[1]]).name === 'Yuna', 'Yuna');
+assert(V.pickTtsVoice([ttsVoices[3], ttsVoices[0]]) === null && V.ttsSpeakPlan([ttsVoices[3]]).voice === null && V.ttsSpeakPlan([]).voiceName === '' && V.ttsSpeakPlan([]).rate === 1.25, '목록에 없으면 기본 목소리');
+var kobNet = ttsVoice('한국어 2 네트워크', 'ko-kr-x-kob-network', 'ko-KR', false);
+assert(V.pickTtsVoice([ttsVoice('한국어 2', 'ko-kr-x-kob-local', 'ko-KR', true), kobNet]) === kobNet, '같은 계열이면 네트워크');
+assert(verrPage.indexOf("speechSynthesis.addEventListener('voiceschanged', voiceTtsRefresh)") >= 0 && verrPage.indexOf('u.rate=plan.rate') >= 0 && verrPage.indexOf('u.pitch=plan.pitch') >= 0, '목소리 갱신과 재생 속도');
+assert(V.handHasDeadStep(4) && V.handHasDeadStep(5) && !V.handHasDeadStep(3) && !V.handHasDeadStep(2), '4명 이상만 죽음 단계');
+var ear = { manual: false, active: false };
+ear = V.wakeWindow(ear, 'hand-open', 4);
+assert(!ear.active && !ear.manual && ear.idle && ear.deadStep, '4명 새 판은 듣기 꺼짐');
+ear = V.wakeWindow(ear, 'dead-open', 4);
+assert(ear.active && !ear.idle, '죽음 선택이 열리면 듣기');
+ear = V.wakeWindow({ manual: true, active: true }, 'hand-done', 4);
+assert(!ear.active && !ear.manual && ear.idle, '점수 반영이 끝나면 수동도 꺼짐');
+ear = V.wakeWindow({ manual: false, active: false }, 'score-open', 4);
+assert(ear.active, '판 끝 화면에서도 듣기');
+ear = V.wakeWindow({ manual: false, active: true }, 'hand-done', 3);
+assert(ear.active && !ear.deadStep, '3명은 그 판 첫 화면에서 듣기');
+ear = V.wakeWindow({ manual: false, active: false }, 'hand-open', 2);
+assert(ear.active, '2명도 첫 화면에서 듣기');
+ear = V.wakeWindow({ manual: false, active: false }, 'manual-on', 4);
+assert(ear.manual && ear.active, '수동으로 켜면 대기 중에도 듣기');
+ear = V.wakeWindow(ear, 'manual-off', 4);
+assert(!ear.manual && !ear.active, '수동으로 끄면 바로 멈춤');
+ear = V.wakeWindow({ manual: false, active: false, scoring: false, deadChosen: false }, 'boot', 4);
+assert(!ear.active, '새로고침 후 4명 메인은 대기');
+ear = V.wakeWindow({ scoring: true }, 'boot', 4);
+assert(ear.active && !ear.manual, '점수 화면으로 열리면 듣기');
+ear = V.wakeWindow({ deadChosen: true }, 'boot', 4);
+assert(ear.active, '죽음을 이미 골랐으면 듣기 유지');
+ear = V.wakeWindow({}, 'boot', 3);
+assert(ear.active, '3명으로 열리면 첫 화면에서 듣기');
+assert(verrPage.indexOf('대기 중 · 죽음 선택부터 듣기') >= 0 && verrPage.indexOf("wakeEngage('dead-open', true)") >= 0 && verrPage.indexOf("wakeEngage('score-open', true)") >= 0 && verrPage.indexOf("wakeEngage('hand-done', false)") >= 0 && verrPage.indexOf('if(!wakeActive && !wakeManual) return;') >= 0 && verrPage.indexOf('if(wakeRec||!wakeWant()) return;') >= 0, '대기 표시와 재시작 차단');
 assert(V.voiceErrText(ann).indexOf('결과알림') >= 0 && V.voiceErrText(ann).indexOf(annSay) >= 0, '복사문에 결과알림');
 assert(verrPage.indexOf('voiceLogAnnounce') >= 0 && verrPage.indexOf('verrannlab') >= 0 && verrPage.indexOf('결과알림') >= 0, '탭에 결과알림');
 function geminiMiss(){ var e = new Error('gemini'); e.modelMissing = true; return Promise.reject(e); }
