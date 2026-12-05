@@ -706,6 +706,37 @@
     }
     return false;
   }
+  function handHasDeadStep(liveCount) {
+    return (+liveCount || 0) >= 4;
+  }
+  // 호출어 마이크를 켤 구간. 4명 이상이면 죽음 선택부터, 그보다 적으면 그 판 첫 화면부터. 점수 반영이 끝나면 수동도 끈다.
+  function wakeWindow(flags, event, liveCount) {
+    flags = flags || {};
+    var manual = !!flags.manual;
+    var active = !!flags.active;
+    var dead = handHasDeadStep(liveCount);
+    event = String(event || '');
+    if (event === 'manual-on') {
+      manual = true;
+      active = true;
+    } else if (event === 'manual-off') {
+      manual = false;
+      active = false;
+    } else if (event === 'hand-done') {
+      manual = false;
+      active = !dead;
+    } else if (event === 'dead-open' || event === 'score-open') {
+      active = true;
+    } else if (event === 'hand-open') {
+      manual = false;
+      active = !dead;
+    } else if (event === 'boot') {
+      manual = false;
+      if (flags.scoring || flags.deadChosen || !dead) active = true;
+      else active = false;
+    }
+    return { manual: manual, active: active, deadStep: dead, idle: !active };
+  }
   function wakeMissAllow(lastT, now, heard, opts) {
     heard = String(heard || '').trim();
     lastT = +lastT || 0;
@@ -1522,7 +1553,7 @@
     };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY, TTS_RATE: TTS_RATE, TTS_PITCH: TTS_PITCH, pickTtsVoice: pickTtsVoice, ttsSpeakPlan: ttsSpeakPlan };
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, handHasDeadStep: handHasDeadStep, wakeWindow: wakeWindow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY, TTS_RATE: TTS_RATE, TTS_PITCH: TTS_PITCH, pickTtsVoice: pickTtsVoice, ttsSpeakPlan: ttsSpeakPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -71,6 +71,7 @@ a.aichange{display:inline-block;margin-top:6px;font-size:15px;color:#9fd;text-de
 #wakebox label.ck{color:#fff;justify-content:center;font-size:18px}
 #wakestatus{text-align:center;font-size:16px;margin:2px 0 0;color:#f5c542;font-weight:800}
 #wakestatus.wakehot{color:#fff;background:#e63946;border-radius:10px;padding:8px}
+#wakestatus.wakeidle{font-size:13px;font-weight:600;color:#9aa}
 #wakenote{font-size:14px}
 #voiceconfirm h2{color:#111}
 #voiceaskhint{font-size:16px;color:#333;margin:0 0 8px}
@@ -1572,6 +1573,7 @@ function start(){
   var ppp=+$('ppp').value, auto=$('tieron').checked;
   if (!auto && !(ppp>0)) return alert('금액을 확인해 주세요');
   g=L.newGame(names, 100000, auto ? 1500 : ppp); g.tierOn=auto; if (auto) g.ppp=L.tiersOf(g)[0].ppp; L.syncGwang(g); prev=null; view='main'; st={}; render();
+  wakeEngage('hand-open', true);
 }
 
 function orderNote(){
@@ -1629,6 +1631,7 @@ function gwStepUI(i,d){
   if (dn||warn) alert([dn,warn].filter(Boolean).join('\n'));
 }
 function gpDeadUI(i){
+  wakeEngage('dead-open', true);
   var hasGw=L.gwCount(g,i)>0, already=g.gpPick===i && (g.deadPick||{})[i], on=!already || hasGw;
   if (already && hasGw && !g.admin){ alert(g.players[i].name+' 님은 이번 판 광팔이(광값 '+L.gwCount(g,i)+'개 정산됨)라 쉬는 사람이에요. 풀려면 광팔이 -로 먼저 되돌려 주세요'); return; }
   if (already && (!hasGw || g.admin)) on=false;
@@ -1689,6 +1692,7 @@ function cardTap(e,i){
   toggleDeadCard(i);
 }
 function toggleDeadCard(i){
+  wakeEngage('dead-open', true);
   var on=!(g.deadPick||{})[i], tmp=JSON.stringify(g), r=L.setDead(g,i,on);
   if (!r.ok){ if (r.msg) alert(r.msg); if (view==='s1') seatApply(); return render(); }
   prev=tmp;
@@ -1841,6 +1845,7 @@ function cancelCharge(id){
 }
 function toS1(){
   if (actList().length<2) return alert('잔액 있는 사람이 2명 이상이어야 해요. 먼저 충전 버튼을 눌러 주세요');
+  wakeEngage('score-open', true);
   st={}; view='s1'; render();
 }
 function chgHtml(ro){
@@ -1869,7 +1874,7 @@ function renderVoid(){
    '<button class="b2" onclick="voidGo(false)">무효, 배수 없이</button>'+
    '<button class="b3" onclick="view=\'main\';render()">취소</button></div>';
 }
-function voidGo(d){ var oldPrev=prev; snap(); var r=L.voidRound(g,d); if (r && r.ok===false){ prev=oldPrev; alert(r.msg); return; } L.finishHand(g,{}); view='main'; render(); }
+function voidGo(d){ var oldPrev=prev; snap(); var r=L.voidRound(g,d); if (r && r.ok===false){ prev=oldPrev; alert(r.msg); return; } L.finishHand(g,{}); view='main'; wakeEngage('hand-done', true); render(); }
 function undo(){
   if(!prev) return alert('되돌릴 것이 없어요');
   if(!confirm('방금 한 것을 되돌릴까요?')) return;
@@ -2151,7 +2156,9 @@ function voiceErrKeep(){
   if(voiceCue && window.GostopVoice && GostopVoice.voiceErrWorth(voiceCue)) voiceErrAdd(voiceCue);
 }
 function voiceStart(){
+  wakeRemember('manual-on');
   wakeMicBlocked=false;
+  wakeBackoff=400;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.GostopVoice){
     voiceCueBegin('', [], '인식');
@@ -2165,7 +2172,7 @@ function voiceStart(){
   rec.interimResults=false;
   rec.continuous=false;
   rec.onresult=function(ev){ var alts=[]; try{ alts=voiceAltList(ev.results[0]); }catch(e){} voiceFromSpeech(alts[0]||'', false, false, alts); };
-  function wakeBack(){ if(wakeOn()&&!document.hidden&&!RO&&!wakeMicBlocked) wakeListen(); }
+  function wakeBack(){ if(wakeWant()) wakeListen(); }
   rec.onerror=function(){
     voiceCueBegin('', [], '인식');
     voiceCueFinish({failed:true, applied:false, missed:['음성을 알아듣지 못했어요'], summary:'인식 실패', command:'인식', screen:voiceScreenName()});
@@ -2178,19 +2185,54 @@ function voiceStart(){
     st.voiceHeard=''; st.voiceApplied=[]; st.voiceMiss=['이 브라우저는 음성인식 미지원']; render(); wakeBack();
   }
 }
-var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null, wakeMicBlocked=false, wakeBackoff=400, wakeMissAt=0;
+var WAKE_KEY='gostop_wake_on', wakeRec=null, wakeHot=false, wakeGen=0, wakeRestart=null, wakeHotTimer=null, wakeMicBlocked=false, wakeBackoff=400, wakeMissAt=0, wakeActive=false, wakeManual=false;
 var WAKE_FOLLOW_MS=8000;
 function wakeOn(){ try{ return localStorage.getItem(WAKE_KEY)==='1'; }catch(e){ return false; } }
 function wakeHtml(){
   var on=wakeOn();
-  var status=!on?'호출어 대기 꺼짐':(wakeMicBlocked?'마이크 권한이 없어요. 화면을 누르면 다시 묻어요':(wakeHot?'들어요. 이어서 말해 주세요':'심판 또는 점수반영이라고 부르면 들어요'));
+  var idle=on && !wakeActive && !wakeManual;
+  var status=!on?'호출어 대기 꺼짐':(idle?'대기 중 · 죽음 선택부터 듣기':(wakeMicBlocked?'마이크 권한이 없어요. 화면을 누르면 다시 묻어요':(wakeHot?'들어요. 이어서 말해 주세요':'심판 또는 점수반영이라고 부르면 들어요')));
   return '<div id="wakebox"><label class="ck" id="wakelabel"><input type="checkbox" id="waketoggle" '+(on?'checked':'')+' onchange="setWake(this.checked)">호출어 대기</label>'+
-    '<p id="wakestatus"'+(wakeHot?' class="wakehot"':'')+'>'+status+'</p>'+
-    '<p class="note" id="wakenote">화면이 켜져 있고 이 페이지가 열려 있을 때만 들어요.</p></div>';
+    '<p id="wakestatus" class="'+(idle?'wakeidle':(wakeHot?'wakehot':''))+'">'+status+'</p>'+
+    '<p class="note" id="wakenote">'+(idle?'점수를 반영하고 안내가 끝나면 듣기를 멈춰요.':'화면이 켜져 있고 이 페이지가 열려 있을 때만 들어요.')+'</p></div>';
+}
+function wakeLiveCount(){
+  if(!g||!g.players||!window.L) return 0;
+  var n=0;
+  g.players.forEach(function(p,i){ if(L.live(g,i)) n++; });
+  return n;
+}
+function wakeRemember(event, extra){
+  if(!window.GostopVoice||!GostopVoice.wakeWindow) return;
+  var flags={manual:wakeManual, active:wakeActive};
+  if(extra){ flags.scoring=!!extra.scoring; flags.deadChosen=!!extra.deadChosen; }
+  var next=GostopVoice.wakeWindow(flags, event, wakeLiveCount());
+  wakeManual=!!next.manual;
+  wakeActive=!!next.active;
+}
+function wakeWant(){
+  return !!(wakeActive && (wakeOn()||wakeManual) && !document.hidden && !RO && !wakeMicBlocked);
+}
+function wakeEngage(event, gesture, extra){
+  wakeRemember(event, extra);
+  if(wakeActive && (wakeOn()||wakeManual) && !RO){
+    if(gesture){ wakeMicBlocked=false; wakeBackoff=400; }
+    if(!document.hidden) wakeListen();
+  } else if(!wakeActive) wakeStop();
+}
+function wakeBoot(){
+  if(RO||!g) return;
+  var scoring=view==='s1'||view==='s2'||view==='s3';
+  var chosen=false;
+  try{
+    var dp=g.deadPick||{};
+    chosen=(g.gpPick!==undefined && g.gpPick!==null) || Object.keys(dp).some(function(k){ return !!dp[k]; });
+  }catch(e){}
+  wakeEngage('boot', false, {scoring:scoring, deadChosen:chosen});
 }
 function setWake(on){
   try{ localStorage.setItem(WAKE_KEY, on?'1':'0'); }catch(e){}
-  if(on){ wakeMicBlocked=false; wakeBackoff=400; wakeListen(); } else wakeStop();
+  wakeEngage(on?'manual-on':'manual-off', true);
   render();
 }
 function wakePause(){
@@ -2229,10 +2271,10 @@ function wakeScheduleRestart(gen){
   clearTimeout(wakeRestart);
   var wait=wakeBackoff;
   wakeBackoff=Math.min(4000, wakeBackoff*2);
-  wakeRestart=setTimeout(function(){ if(gen===wakeGen && !wakeMicBlocked) wakeListen(); }, wait);
+  wakeRestart=setTimeout(function(){ if(gen===wakeGen && wakeWant()) wakeListen(); }, wait);
 }
 function wakeListen(){
-  if(wakeRec||!wakeOn()||document.hidden||RO||wakeMicBlocked) return;
+  if(wakeRec||!wakeWant()) return;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.GostopVoice) return;
   var gen=wakeGen, rec=new SR();
@@ -2265,16 +2307,18 @@ function wakeListen(){
   };
   rec.onend=function(){
     if(wakeRec===rec) wakeRec=null;
-    if(gen!==wakeGen||!wakeOn()||document.hidden||RO||wakeMicBlocked) return;
+    if(gen!==wakeGen||!wakeWant()) return;
     wakeScheduleRestart(gen);
   };
   try{ rec.start(); }catch(e){
     if(wakeRec===rec) wakeRec=null;
-    if(gen===wakeGen && wakeOn() && !document.hidden && !RO && !wakeMicBlocked) wakeScheduleRestart(gen);
+    if(gen===wakeGen && wakeWant()) wakeScheduleRestart(gen);
   }
 }
 function wakeRetryOnTap(){
-  if(!wakeMicBlocked||!wakeOn()||document.hidden||RO) return;
+  if(!wakeMicBlocked||document.hidden||RO) return;
+  if(!wakeActive && !wakeManual && !wakeOn()) return;
+  wakeRemember('manual-on');
   wakeMicBlocked=false;
   wakeBackoff=400;
   wakeGen++;
@@ -2288,7 +2332,7 @@ function wakeQueryMic(done){
   }catch(e){ done(null); }
 }
 function wakeRecoverMic(){
-  if(!wakeOn()||document.hidden||RO) return;
+  if(!wakeWant() && !(wakeActive && (wakeOn()||wakeManual) && !document.hidden && !RO)) return;
   wakeQueryMic(function(state){
     if(state==='granted'){
       wakeMicBlocked=false;
@@ -2304,7 +2348,7 @@ function wakeRecoverMic(){
 }
 function paintMicBanner(){
   var app=document.getElementById('app');
-  if(!app||!wakeMicBlocked||!wakeOn()||RO||document.getElementById('micretry')) return;
+  if(!app||!wakeMicBlocked||!wakeActive||!(wakeOn()||wakeManual)||RO||document.getElementById('micretry')) return;
   app.insertAdjacentHTML('afterbegin','<button type="button" class="b1" id="micretry" onclick="wakeRetryOnTap()">화면을 한 번 눌러 마이크 켜기</button>');
 }
 document.addEventListener('pointerdown', wakeRetryOnTap, true);
@@ -2403,6 +2447,7 @@ function voiceMissHeard(text){
   render(); voiceSpeak(msg);
 }
 function voiceLogWakeMiss(text, alts){
+  if(!wakeActive && !wakeManual) return;
   var now=Date.now();
   var names=(g&&g.players||[]).map(function(p){ return p.name; });
   var allow=window.GostopVoice&&GostopVoice.wakeMissAllow?GostopVoice.wakeMissAllow(wakeMissAt, now, text, {names:names}):{ok:String(text||'').trim().length>=2, t:now};
@@ -3248,7 +3293,8 @@ function applyIt(){
   st={}; view='main'; delete g.evPending; // 판 반영 직후엔 팝업 안 띄움. 다음 판 죽음·광팔이 체크 후 maybeShowEvent
   var ai=L.allIn(g); if (!ai.length && !RO && evDraw()) g.evPending=evPick(); if (ai.length){ render(); if(evMsg) alert(evMsg); alert(ai.join(', ')+' 님이 올인(칩 0원)이에요. 여기서 멈추고 정산하세요'); view='end'; }   render(); if(evMsg&&!ai.length) alert(evMsg);
   var suhSay=suhyeonRoundSay(suhScore, suhGo, r, suhRound);
-  if(suhSay){ voiceLogAnnounce(suhSay, announceHeard, announceScreen); voiceSpeak(suhSay); }
+  if(suhSay){ voiceLogAnnounce(suhSay, announceHeard, announceScreen); voiceSpeak(suhSay, function(){ wakeEngage('hand-done', false); if(view) render(); }); }
+  else { wakeEngage('hand-done', false); if(view) render(); }
   return suhSay||'';
 }
 function voiceLogAnnounce(text, heard, screen){
@@ -3514,7 +3560,7 @@ document.addEventListener('visibilitychange', function(){
 });
 setTimeout(checkAppBuild, 600);
 boot();
-if(!RO && wakeOn()) wakeRecoverMic();
+wakeBoot();
 </script>
 </body>
 </html>
