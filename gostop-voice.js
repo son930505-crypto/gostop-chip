@@ -728,8 +728,8 @@
     return { act: 'speak', text: said };
   }
 
-  var CONFIRM_NO = ['하지마', '하지말아', '취소해', '취소', '잠깐대기', '잠깐', '대기', '다시', '싫어', '아니야', '아니요', '아냐', '아니', '안돼', '안해'];
-  var CONFIRM_YES = ['오케이', 'okay', '반영해', '적용해', '좋아요', '좋아', '그래', '해줘', '응', '네', '예', '어', '해', 'ok'];
+  var CONFIRM_NO = ['하지마', '하지말아', '취소해', '틀렸어', '틀려', '아니요', '아니야', '잠깐대기', '취소', '잠깐', '대기', '다시', '싫어', '아냐', '아니', '안돼', '안해', '노'];
+  var CONFIRM_YES = ['오케이', 'okay', '오케', '예스', '맞아요', '맞아', '당연하지', '당연', '그러자', '그래', '좋아요', '좋아', '반영해', '적용해', '해줘', '확인', '고고', 'ㄱㄱ', '가자', '네네', '네에', '내에', '예에', '넨', '웅', '엉', '응', '네', '내', '예', '에', '대', '때', '어', '해', '고', '가', '동', '반영', 'ok'];
   function confirmWordsAt(s, i) {
     var list = CONFIRM_NO.concat(CONFIRM_YES), best = '', k;
     for (k = 0; k < list.length; k++) {
@@ -737,18 +737,35 @@
     }
     return best;
   }
-  // 확인창 대답. 긍정과 부정이 같이 있으면 부정. 호출어가 앞에 붙어도 된다.
+  function confirmStripWake(s) {
+    return squash(norm(s)).replace(/점수반영|심판아|심판님|심판요|심파나|심파요|심판/g, '');
+  }
+  function confirmIsRevise(text) {
+    var c = confirmStripWake(text);
+    if (!c) return false;
+    var hasScore = /[0-9가-힣]+점|\d+고|\d+가자|[가-힣]가자/.test(c);
+    if (!hasScore) return false;
+    if (/\d+번/.test(c)) return true;
+    var left = c.replace(/점수반영|점|\d+고|\d+가자|[가-힣]{1,2}가자|\d+/g, '');
+    CONFIRM_NO.concat(CONFIRM_YES).forEach(function (w) { left = left.split(w).join(''); });
+    return /[가-힣]{2,}/.test(left);
+  }
+  // 확인창 대답. 긍정과 부정이 같이 있으면 부정. 이름과 점수가 있으면 수정이라 답이 아니다.
   function judgeVoiceConfirm(text) {
-    var compact = squash(norm(text)).replace(/점수반영|심판아|심판님|심판요|심판/g, '');
+    if (confirmIsRevise(text)) return null;
+    var compact = confirmStripWake(text);
     if (!compact) return null;
     var i = 0, yes = false, no = false;
     while (i < compact.length) {
       var w = confirmWordsAt(compact, i);
       if (!w) { i++; continue; }
+      if ((w === '고' || w === '가' || w === '가자') && i > 0 && /[0-9한두세네일이삼사오육칠팔구]/.test(compact.charAt(i - 1))) { i++; continue; }
       if (w.length === 1) {
+        var prevHangul = i > 0 && /[가-힣]/.test(compact.charAt(i - 1));
         var nextKnown = i + 1 < compact.length && confirmWordsAt(compact, i + 1);
         var nextHangul = i + 1 < compact.length && /[가-힣]/.test(compact.charAt(i + 1));
-        if (nextHangul && !nextKnown) { i++; continue; }
+        var glued = prevHangul && { '에': 1, '대': 1, '때': 1, '가': 1, '고': 1, '어': 1, '해': 1, '동': 1 }[w];
+        if (glued || (nextHangul && !nextKnown)) { i++; continue; }
       }
       if (CONFIRM_NO.indexOf(w) >= 0) no = true;
       else yes = true;
@@ -756,6 +773,22 @@
     }
     if (no) return 'no';
     if (yes) return 'yes';
+    return null;
+  }
+  function confirmFromAlts(alts) {
+    var list = [];
+    (alts || []).forEach(function (a) { a = String(a || '').trim(); if (a && list.indexOf(a) < 0) list.push(a); });
+    if (!list.length) return null;
+    var i, yes = false, no = false, revise = false;
+    for (i = 0; i < list.length; i++) {
+      if (confirmIsRevise(list[i])) revise = true;
+      var j = judgeVoiceConfirm(list[i]);
+      if (j === 'yes') yes = true;
+      else if (j === 'no') no = true;
+    }
+    if (yes) return 'yes';
+    if (no) return 'no';
+    if (revise) return null;
     return null;
   }
   function isConfirmEcho(heard, spoken) {
@@ -777,12 +810,19 @@
     return null;
   }
   // Gemini가 YES/NO/UNCLEAR를 주면 그 뜻. 키 없음·오류·시간 초과면 단어 목록.
-  function confirmDecision(heard, geminiResult) {
+  function confirmDecision(heard, geminiResult, alts) {
+    var list = (alts && alts.length) ? alts : [heard];
+    var local = confirmFromAlts(list);
+    if (local === 'yes' || local === 'no') return local;
+    var ri, revise = false;
+    for (ri = 0; ri < list.length; ri++) if (confirmIsRevise(list[ri])) revise = true;
+    if (revise) return null;
     if (geminiResult && geminiResult.ok) {
       var intent = judgeConfirmIntent(geminiResult.json);
-      if (intent) return intent;
+      if (intent === 'yes' || intent === 'no') return intent;
+      if (intent === 'unclear') return 'unclear';
     }
-    return judgeVoiceConfirm(heard);
+    return local;
   }
   function confirmIntentPrompt(question, answer) {
     return '고스톱 확인창 대답의 뜻만 JSON으로 정해. intent는 YES, NO, UNCLEAR 중 하나.\n' +
@@ -1202,6 +1242,7 @@
     if (!raw) return false;
     if (raw.kind === 'announce') return !!String(raw.text || '').trim();
     if (raw.kind === 'wake-miss') return !!String(raw.heard || '').trim();
+    if (raw.kind === 'confirm') return !!String(raw.heard || '').trim();
     if (raw.failed || raw.cancel || raw.edited) return true;
     if (voiceErrList(raw.missed).length || voiceErrList(raw.unknown).length || voiceErrList(raw.ambiguous).length) return true;
     return false;
@@ -1226,8 +1267,9 @@
       edited: !!raw.edited,
       cancel: !!raw.cancel,
       failed: !!raw.failed,
-      kind: (raw.kind === 'announce' || raw.kind === 'wake-miss') ? raw.kind : '',
+      kind: (raw.kind === 'announce' || raw.kind === 'wake-miss' || raw.kind === 'confirm') ? raw.kind : '',
       text: String(raw.text || ''),
+      judge: String(raw.judge || ''),
       version: String(raw.version || '')
     };
   }
@@ -1255,7 +1297,8 @@
       screen: String(row.screen || ''),
       t: row.t || 0,
       applied: !!row.applied,
-      kind: (row.kind === 'announce' || row.kind === 'wake-miss') ? row.kind : '',
+      kind: (row.kind === 'announce' || row.kind === 'wake-miss' || row.kind === 'confirm') ? row.kind : '',
+      judge: String(row.judge || ''),
       text: String(row.text || '')
     });
   }
@@ -1277,6 +1320,17 @@
         kind: 'wake-miss',
         heard: String(row.heard || ''),
         alts: voiceErrList(row.alts),
+        screen: String(row.screen || ''),
+        t: row.t || 0,
+        version: String(row.version || version || '')
+      };
+    }
+    if (row.kind === 'confirm') {
+      return {
+        kind: 'confirm',
+        heard: String(row.heard || ''),
+        alts: voiceErrList(row.alts),
+        judge: String(row.judge || 'unknown'),
         screen: String(row.screen || ''),
         t: row.t || 0,
         version: String(row.version || version || '')
@@ -1333,6 +1387,13 @@
       if (row.kind === 'wake-miss') {
         return [
           (n + 1) + '. ' + when + ' · 호출어 없음 · 화면 ' + (row.screen || ''),
+          '들은 말: ' + (row.heard || '(없음)'),
+          '후보: ' + ((row.alts && row.alts.length) ? row.alts.join(' | ') : '(없음)')
+        ].join('\n');
+      }
+      if (row.kind === 'confirm') {
+        return [
+          (n + 1) + '. ' + when + ' · 확인 대답 · ' + (row.judge || 'unknown') + ' · 화면 ' + (row.screen || ''),
           '들은 말: ' + (row.heard || '(없음)'),
           '후보: ' + ((row.alts && row.alts.length) ? row.alts.join(' | ') : '(없음)')
         ].join('\n');
@@ -1406,7 +1467,7 @@
     return step(0);
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);

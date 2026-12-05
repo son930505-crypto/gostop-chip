@@ -73,6 +73,25 @@ assert(V.judgeVoiceConfirm('어') === 'yes' && V.judgeVoiceConfirm('응') === 'y
   assert(V.judgeVoiceConfirm(s) === 'no', '부정2 ' + s + ' ' + V.judgeVoiceConfirm(s));
 });
 assert(V.judgeVoiceConfirm('어 아니') === 'no' && V.judgeVoiceConfirm('응 취소') === 'no', '부정 우선');
+['넨', '내', '예스', '웅', '엉', '그러자', '오케', '동', 'ok', '맞아', '맞아요', '반영', '고', '고고', 'ㄱㄱ', '가', '가자', '당연', '확인', '내에', '네네', '네에', '에', '예에', '대', '때', '심판 네', '음 네', '어 좋아'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'yes', '긍정 확장 ' + s + ' ' + V.judgeVoiceConfirm(s));
+});
+['노', '틀렸어', '아냐'].forEach(function (s) {
+  assert(V.judgeVoiceConfirm(s) === 'no', '부정 확장 ' + s);
+});
+assert(V.judgeVoiceConfirm('미경 5점') === null && V.judgeVoiceConfirm('1번 다섯 점') === null, '이름과 점수는 수정');
+assert(V.judgeVoiceConfirm('두가자') === null && V.judgeVoiceConfirm('2고') === null, '고 횟수는 긍정이 아님');
+assert(V.judgeVoiceConfirm('어떻게') === null && V.judgeVoiceConfirm('하고') === null && V.judgeVoiceConfirm('미경에') === null, '붙은 한 글자는 긍정이 아님');
+assert(V.confirmFromAlts(['글쎄', '네']) === 'yes', '후보 중 하나라도 긍정');
+assert(V.confirmFromAlts(['아니', '취소']) === 'no', '후보가 부정이면 부정');
+assert(V.confirmFromAlts(['미경 5점', '다섯 점']) === null, '후보가 수정 발화면 답이 아님');
+assert(V.confirmDecision('미경 5점', { ok: true, json: { intent: 'YES' } }) === null, '이름과 점수는 긍정으로 바꾸지 않음');
+var cf = V.voiceErrPayload({ kind: 'confirm', heard: '내에', alts: ['내에', '네'], judge: 'yes', screen: 's3', t: 9, version: '20261205f' });
+assert(cf.kind === 'confirm' && cf.heard === '내에' && cf.alts.join('|') === '내에|네' && cf.judge === 'yes' && cf.screen === 's3' && cf.version === '20261205f' && cf.bal === undefined, '확인 기록 전송 본문');
+var cfU = V.voiceErrPayload({ kind: 'confirm', heard: '흠', alts: ['흠'], screen: 's3', t: 10, version: '20261205f' });
+assert(cfU.judge === 'unknown', '판정 없으면 unknown');
+var cfTxt = V.voiceErrText([{ kind: 'confirm', heard: '흠', alts: ['흠', '에'], judge: 'unknown', screen: 's3', t: 10 }]);
+assert(cfTxt.indexOf('확인 대답') >= 0 && cfTxt.indexOf('unknown') >= 0 && cfTxt.indexOf('흠') >= 0, '확인 기록 문구');
 assert(V.isConfirmEcho('준석 광팔이 3개 반영할까요?', '준석 광팔이 3개 반영할까요?'), '질문 메아리');
 assert(!V.isConfirmEcho('응', '준석 광팔이 3개 반영할까요?'), '응은 메아리 아님');
 assert(!V.isConfirmEcho('반영해', '계산하기를 누를까요?'), '반영해는 메아리 아님');
@@ -416,8 +435,10 @@ assert(aiItem.itemKind === 'fine' && aiItem.itemWho === 1 && aiItem.itemCount ==
 assert(V.judgeConfirmIntent({ intent: 'YES' }) === 'yes' && V.judgeConfirmIntent({ intent: 'no' }) === 'no' && V.judgeConfirmIntent({ intent: 'Unclear' }) === 'unclear', 'intent 대소문자');
 assert(V.judgeConfirmIntent({ intent: 'MAYBE' }) === null && V.judgeConfirmIntent({}) === null, 'intent 없음');
 assert(V.confirmDecision('그렇게 하자', { ok: true, json: { intent: 'YES' } }) === 'yes', '뜻으로 긍정');
-assert(V.confirmDecision('응', { ok: true, json: { intent: 'UNCLEAR' } }) === 'unclear', '모르면 다시 물음');
-assert(V.confirmDecision('좋아', { ok: true, json: { intent: 'NO' } }) === 'no', '뜻이 우선');
+assert(V.confirmDecision('글쎄요', { ok: true, json: { intent: 'UNCLEAR' } }) === 'unclear', '모르면 다시 물음');
+assert(V.confirmDecision('응', { ok: true, json: { intent: 'UNCLEAR' } }) === 'yes', '응은 불명확보다 우선');
+assert(V.confirmDecision('좋아', { ok: true, json: { intent: 'NO' } }) === 'yes', '분명한 긍정 단어가 우선');
+assert(V.confirmDecision('글쎄', { ok: true, json: { intent: 'NO' } }) === 'no', '단어가 없으면 뜻');
 assert(V.confirmDecision('어 응 그래 반영해', { ok: false }) === 'yes', '실패하면 긍정 단어');
 assert(V.confirmDecision('아니 하지마 취소해 잠깐대기', { ok: false }) === 'no', '실패하면 부정 단어');
 assert(V.confirmDecision('응 취소', { ok: false }) === 'no' && V.confirmDecision('어 아니', null) === 'no', '단어는 부정 우선');
@@ -475,6 +496,7 @@ var verrUnk = V.parseVoiceScore('세훈 5점 없는사람 피박', ['세훈', '�
 assert(verrUnk.unknown && verrUnk.unknown.indexOf('없는사람') >= 0, 'unknown ' + JSON.stringify(verrUnk.unknown));
 var verrPage = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
 assert(verrPage.indexOf('id="verrbtn"') >= 0 && verrPage.indexOf('음성인식 오류기록') >= 0, '탭');
+assert(verrPage.indexOf("kind:'confirm'") >= 0 && verrPage.indexOf('voiceConfirmListen()') >= 0, '확인 대답 기록과 재시작');
 assert(verrPage.indexOf('전체 복사') >= 0 && verrPage.indexOf('navigator.share') >= 0 && verrPage.indexOf('기록 지우기') >= 0 && verrPage.indexOf("confirm('음성인식 오류기록을 모두 지울까요?')") >= 0, '복사·지우기');
 assert(verrPage.indexOf('gostop_voice_err_v1') >= 0 && verrPage.indexOf('GostopVoice.addVoiceError') >= 0, '저장은 추가 함수만');
 var verrBody = V.voiceErrPayload({

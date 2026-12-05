@@ -2852,12 +2852,22 @@ function voiceConfirmListen(){
       voiceConfirmHeard(alts[0]||'', alts);
     }
   };
+  rec.onerror=function(ev){
+    var err=ev&&ev.error;
+    if(err==='not-allowed'||err==='service-not-allowed'){
+      if(confirmRec===rec) confirmRec=null;
+      confirmOnly=false;
+    }
+  };
   rec.onend=function(){
     if(confirmRec===rec) confirmRec=null;
     if(!confirmOnly||!st||!st.voiceConfirm) return;
     setTimeout(function(){ if(confirmOnly&&st&&st.voiceConfirm) voiceConfirmListen(); }, 300);
   };
-  try{ rec.start(); }catch(e){ if(confirmRec===rec) confirmRec=null; }
+  try{ rec.start(); }catch(e){
+    if(confirmRec===rec) confirmRec=null;
+    if(confirmOnly&&st&&st.voiceConfirm) setTimeout(function(){ if(confirmOnly&&st&&st.voiceConfirm) voiceConfirmListen(); }, 300);
+  }
 }
 function voiceConfirmOpen(){
   if(!st||view!=='s3') return;
@@ -2877,6 +2887,8 @@ function voiceConfirmHeard(text, alts){
   var question=st.voiceAskText||voiceLastTts||'이대로 점수를 반영할까요?';
   function finish(decision){
     if(gen!==voiceConfirmGen||!st||!st.voiceConfirm) return;
+    var judge=decision==='yes'?'yes':(decision==='no'?'no':'unknown');
+    voiceErrAdd({kind:'confirm', heard:heard||'', alts:alts||[], judge:judge, screen:voiceScreenName(), t:Date.now(), version:voicePageVersion()});
     if(decision==='yes') return voiceConfirmYes();
     if(decision==='no') return voiceConfirmNo();
     if(decision==='unclear'){
@@ -2893,14 +2905,15 @@ function voiceConfirmHeard(text, alts){
     st.voiceConfirmNote='못 알아들었어요. 반영해, 응, 네 / 아니, 취소, 다시';
     render();
   }
+  var pack=(alts&&alts.length)?alts:[heard];
   var key=geminiKey();
-  if(!key||!navigator.onLine) return finish(window.GostopVoice.confirmDecision(heard, {ok:false}));
+  if(!key||!navigator.onLine) return finish(window.GostopVoice.confirmDecision(heard, {ok:false}, pack));
   st.voiceConfirmNote='대답을 읽고 있어요';
   render();
   geminiConfirm(question, heard, key).then(function(json){
-    finish(window.GostopVoice.confirmDecision(heard, {ok:true, json:json}));
+    finish(window.GostopVoice.confirmDecision(heard, {ok:true, json:json}, pack));
   }).catch(function(){
-    finish(window.GostopVoice.confirmDecision(heard, {ok:false}));
+    finish(window.GostopVoice.confirmDecision(heard, {ok:false}, pack));
   });
 }
 function voiceConfirmYes(){
