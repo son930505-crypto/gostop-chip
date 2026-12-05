@@ -368,12 +368,24 @@
       return best;
     }
 
+    var DEAD_WORDS = ['죽었어', '빠졌어', '빠졌다', '사망', '죽음', '죽어', '죽었', '다이', '빠짐', '빠져'];
+    function findDeadAt(src) {
+      var best = null, i, at;
+      for (i = 0; i < DEAD_WORDS.length; i++) {
+        at = src.indexOf(DEAD_WORDS[i]);
+        if (at < 0) continue;
+        if (!best || at < best.at || (at === best.at && DEAD_WORDS[i].length > best.w.length)) best = { at: at, w: DEAD_WORDS[i] };
+      }
+      return best;
+    }
     for (var dg = 0; dg < 6; dg++) {
-      var absDead = compact.search(/죽음|죽어|죽었|사망/);
-      if (absDead < 0) break;
-      var deadWho = nearName(absDead);
+      var deadHit = findDeadAt(compact);
+      if (!deadHit) break;
+      var deadWho = nearName(deadHit.at);
       if (deadWho && out.deadIndexes.indexOf(deadWho.idx) < 0) out.deadIndexes.push(deadWho.idx);
-      compact = compact.slice(0, absDead) + '××' + compact.slice(absDead + 2);
+      var mask = '';
+      for (var mi = 0; mi < deadHit.w.length; mi++) mask += '×';
+      compact = compact.slice(0, deadHit.at) + mask + compact.slice(deadHit.at + deadHit.w.length);
     }
     function alive(h) { return out.deadIndexes.indexOf(h.idx) < 0; }
     var bakPack = collectBaks(compact);
@@ -499,7 +511,7 @@
     });
 
     var nameScan = coverHits(compact, nameHits);
-    nameScan = nameScan.replace(/피박광박|광박피박|가자박|고박|멍텔|멍박|광박|피박|피박이|흔들기|흔듦|흔들|폭탄|총통포기|총통을포기|맞가자|맞고|승리|이겼어|이겼|이김|이긴|점수|점승|죽음|죽어|죽었|사망/g, ' ');
+    nameScan = nameScan.replace(/피박광박|광박피박|가자박|고박|멍텔|멍박|광박|피박|피박이|흔들기|흔듦|흔들|폭탄|총통포기|총통을포기|맞가자|맞고|승리|이겼어|이겼|이김|이긴|점수|점승|죽었어|빠졌어|빠졌다|사망|죽음|죽어|죽었|다이|빠짐|빠져/g, ' ');
     nameScan = nameScan.replace(/(?:열아홉|열여덟|열일곱|열여섯|열다섯|열넷|열셋|열둘|열두|열하나|열한|스물|아홉|여덟|일곱|여섯|다섯|하나|둘|셋|넷|열|한|두|세|네|사|오|육|칠|팔|구|일|이|삼|\d+)(?:점|고|가자|번)/g, ' ');
     nameScan = nameScan.replace(/이랑|하고|그리고|둘다|모두|전부/g, ' ');
     Object.keys(GAJA_GO).concat(Object.keys(GO_WORD)).forEach(function (w) { nameScan = nameScan.split(w).join(' '); });
@@ -578,9 +590,10 @@
       missed: missed
     };
     if (wm.index >= 0) applied.push('승자 ' + names[wm.index]);
-    if (dm.index >= 0) applied.push('죽음 ' + names[dm.index]);
     else if (winnerName) missed.push('승자 이름을 참가자와 맞추지 못했어요');
     else if (wm.ambiguous) missed.push('승자가 여러 명과 비슷해요');
+    if (dm.index >= 0) applied.push('죽음 ' + names[dm.index]);
+    else if (deadName) missed.push('죽음 대상을 참가자와 맞추지 못했어요');
     if (out.score !== null) applied.push('점수 ' + out.score);
     if (out.go !== null) applied.push('고 ' + out.go);
     if (out.shake !== null) applied.push('흔들기 ' + out.shake);
@@ -859,6 +872,10 @@
   function commandDecision(text, names, controls, geminiResult) {
     controls = controls || [];
     names = names || [];
+    var deadFirst = parseVoiceCommand(text, names);
+    if (deadFirst && deadFirst.kind === 'dead' && deadFirst.whoIndex >= 0 && !/점|승리|이겼|이김/.test(squash(norm(text)))) {
+      return { source: 'rule', action: { type: 'item', kind: 'dead', whoIndex: deadFirst.whoIndex, count: 1 } };
+    }
     var ppeokFirst = parseVoiceCommand(text, names);
     if (ppeokFirst && (ppeokFirst.kind === 'cheot' || ppeokFirst.kind === 'yeon2' || ppeokFirst.kind === 'yeon3' || ppeokFirst.kind === 'final3')) {
       var aiPpeok = null;
@@ -873,6 +890,22 @@
       var act = actionFromAi(parsed, controls);
       if (act && act.type === 'hand') {
         var ruleHand = parseVoiceScore(text, names);
+        if (ruleHand.deadIndexes && ruleHand.deadIndexes.length && act.parsed) {
+          act.parsed.deadIndexes = ruleHand.deadIndexes.slice();
+          if (act.parsed.winnerIndex >= 0 && ruleHand.deadIndexes.indexOf(act.parsed.winnerIndex) >= 0) {
+            if (ruleHand.winnerIndex >= 0 && ruleHand.deadIndexes.indexOf(ruleHand.winnerIndex) < 0) {
+              act.parsed.winner = names[ruleHand.winnerIndex];
+              act.parsed.winnerIndex = ruleHand.winnerIndex;
+            } else {
+              act.parsed.winner = null;
+              act.parsed.winnerIndex = -1;
+            }
+          } else if (!(act.parsed.winnerIndex >= 0) && ruleHand.winnerIndex >= 0 && ruleHand.deadIndexes.indexOf(ruleHand.winnerIndex) < 0) {
+            act.parsed.winner = names[ruleHand.winnerIndex];
+            act.parsed.winnerIndex = ruleHand.winnerIndex;
+          }
+          if (act.parsed.score == null && ruleHand.score != null) act.parsed.score = ruleHand.score;
+        }
         if (!(parsed.baks && parsed.baks.length) && ruleHand.baks && ruleHand.baks.length) {
           parsed.baks = ruleHand.baks;
           parsed.bakWho = ruleHand.bakWho;
@@ -934,14 +967,14 @@
     else if (gwangSell) kind = 'gwang';
     else if (/벌금/.test(compact)) kind = 'fine';
     else if (/멍청이/.test(compact)) kind = 'fool';
-    else if (/죽음|죽어|죽었/.test(compact)) kind = 'dead';
+    else if (/죽었어|빠졌어|빠졌다|사망|죽음|죽어|죽었|다이|빠짐|빠져/.test(compact)) kind = 'dead';
     else return null;
     var body = compact
       .replace(/점수반영|심판아|심판님|심판요|심판/g, ' ')
       .replace(/광팔이죽음|광팔이죽어|광팔이죽었|광팔이/g, ' ')
       .replace(/최종3뻑|3연뻑|2연뻑|첫뻑|뻑|벅/g, ' ')
       .replace(/벌금|멍청이/g, ' ')
-      .replace(/죽음|죽어|죽었/g, ' ');
+      .replace(/죽었어|빠졌어|빠졌다|사망|죽음|죽어|죽었|다이|빠짐|빠져/g, ' ');
     if (kind === 'gwang' || kind === 'gpdead') {
       body = body.replace(/(?:열|아홉|여덟|일곱|여섯|다섯|하나|둘|셋|넷|한|두|세|네|영|공|\d+)개/g, ' ')
         .replace(/팔아|팔았|팔고/g, ' ')
@@ -1274,6 +1307,10 @@
       row.t = list[at].t || row.t;
       row.sent = !!(list[at].sent && voiceErrSendKey(list[at]) === voiceErrSendKey(row));
       list[at] = row;
+    } else if (list.some(function (old) {
+      return old && old.t === row.t && !!old.applied === !!row.applied && String(old.screen || '') === String(row.screen || '') && String(old.kind || '') === String(row.kind || '') && String(old.heard || '') === String(row.heard || '') && String(old.text || '') === String(row.text || '');
+    })) {
+      return list;
     } else {
       row.sent = false;
       list.unshift(row);

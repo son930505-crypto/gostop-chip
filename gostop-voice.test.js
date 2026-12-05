@@ -236,6 +236,27 @@ var names4 = ['수현', '준석', '세훈', '미경'];
   assert(d.source === 'rule' && d.action.type === 'item' && d.action.kind === 'cheot' && d.action.whoIndex === 3, '첫뻑 동작 ' + s + ' ' + JSON.stringify(d));
 });
 assert(V.parseVoiceCommand('세훈 연벅', names4).kind === 'yeon2' && V.parseVoiceCommand('준석 삼벅', names4).kind === 'yeon3', '연뻑 별칭');
+var deadAi = V.commandDecision('미경 죽음', names4, [], { ok: true, json: { winner: '미경', score: 3, command: '' } });
+assert(deadAi.source === 'rule' && deadAi.action.type === 'item' && deadAi.action.kind === 'dead' && deadAi.action.whoIndex === 3, '죽음은 승자가 아님 ' + JSON.stringify(deadAi));
+['미경 죽었어', '미경 죽어', '미경 다이', '미경 빠짐'].forEach(function (s) {
+  var d = V.commandDecision(s, names4, [], { ok: false });
+  assert(d.action && d.action.kind === 'dead' && d.action.whoIndex === 3, '죽음 말 ' + s + ' ' + JSON.stringify(d));
+});
+var cheonDead = V.commandDecision('체온 죽음', names4, [], { ok: true, json: { winner: '미경', score: 1, command: '' } });
+assert(cheonDead.action.kind === 'dead' && cheonDead.action.whoIndex === 2, '메인 체온 죽음 ' + JSON.stringify(cheonDead));
+var mixed = V.commandDecision('미경 6점승 세훈 죽음', names4, [], { ok: true, json: { winner: '세훈', score: 6, command: '' } });
+assert(mixed.action.type === 'hand' && mixed.action.parsed.winner === '미경' && mixed.action.parsed.score === 6 && mixed.action.parsed.deadIndexes.indexOf(2) >= 0, '승자와 죽음 구분 ' + JSON.stringify(mixed.action.parsed));
+var onlyWin = V.aiJsonToVoice({ winner: '미경', score: -1, command: '' }, names4);
+assert(onlyWin.winner === '미경' && onlyWin.missed.join('|').indexOf('승자 이름을 참가자와 맞추지 못했어요') < 0, '있는 이름은 승자 실패가 아님');
+var wakeCmd = V.takeWake('죽음 선택을 한 시간 끝나 심판 미경 첫');
+assert(wakeCmd.wake && wakeCmd.command === '미경 첫', '중간 심판 ' + JSON.stringify(wakeCmd));
+var wakeCheot = V.commandDecision(wakeCmd.command, names4, [], { ok: false });
+assert(wakeCheot.action.kind === 'cheot' && wakeCheot.action.whoIndex === 3, '미경 첫은 첫뻑 ' + JSON.stringify(wakeCheot));
+var frontCheot = V.parseVoiceCommand('첫 미경', names4);
+assert(!frontCheot || frontCheot.kind !== 'cheot', '앞의 첫은 첫뻑 아님 ' + JSON.stringify(frontCheot));
+var dupA = V.addVoiceError([], { id: 'd1', t: 100, applied: false, screen: '메인', failed: true, heard: '같은말', summary: 'a' });
+var dupB = V.addVoiceError(dupA, { id: 'd2', t: 100, applied: false, screen: '메인', failed: true, heard: '같은말', summary: 'a' });
+assert(dupB.length === 1, '같은 시각·화면 기록은 한 번');
 var handN = ['세훈', '준석', '수현', '민수'];
 function bakOf(p, name) {
   var i = handN.indexOf(name);
@@ -343,7 +364,8 @@ function memberBak(p, name) {
   assert(p.winner === '미경' && p.score === 3 && b && b.gwang && !b.pi && !p.missed.length, '광박 발음 ' + w + ' ' + JSON.stringify({ b: b, missed: p.missed }));
 });
 var page = require('fs').readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
-assert(page.indexOf('gostop-voice.js?v=20261205e') >= 0 && page.indexOf('name="gostop-build" content="20261205e"') >= 0 && page.indexOf("var APP_BUILD='20261205e'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('gostop-voice.js?v=20261205f') >= 0 && page.indexOf('name="gostop-build" content="20261205f"') >= 0 && page.indexOf("var APP_BUILD='20261205f'") >= 0, '음성 스크립트 버전');
+assert(page.indexOf('화면을 한 번 눌러 마이크 켜기') >= 0 && page.indexOf('wakeQueryMic') >= 0 && page.indexOf('voiceErrSentOnce') >= 0, '마이크 배너와 중복 전송 방지');
 assert(page.indexOf('maxAlternatives=5') >= 0 && page.indexOf("kind:'wake-miss'") >= 0 && page.indexOf('wakeScheduleRestart') >= 0 && page.indexOf('wakeRetryOnTap') >= 0, '호출어 후보·재시작');
 assert(page.indexOf("GEMINI_MODEL='gemini-2.5-flash'") < 0 && page.indexOf('geminiRunModels') >= 0 && page.indexOf('gostop_gemini_model') >= 0, '모델은 후보를 순서대로');
 assert(V.GEMINI_MODELS.join(',') === 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash-lite', '모델 후보');
@@ -416,7 +438,7 @@ assert(aiPk.source === 'ai' && aiPk.action.kind === 'cheot' && aiPk.action.whoIn
 var aiFool = V.commandDecision('멍청이 물려', jun2, [], { ok: true, json: { command: 'fool', commandWho: '준석', commandCount: 2, score: -1, go: -1 } });
 assert(aiFool.source === 'ai' && aiFool.action.kind === 'fool' && aiFool.action.count === 2, 'Gemini 멍청이');
 var prefer = V.commandDecision('준석 죽음', jun2, [], { ok: true, json: { command: 'fine', commandWho: '준석', commandCount: 2, score: -1, go: -1 } });
-assert(prefer.source === 'ai' && prefer.action.kind === 'fine' && prefer.action.count === 2, 'Gemini가 규칙보다 우선');
+assert(prefer.source === 'rule' && prefer.action.kind === 'dead' && prefer.action.whoIndex === 0, '죽음 문장은 벌금으로 안 바뀜 ' + JSON.stringify(prefer));
 var fell = V.commandDecision('준석 죽음', jun2, [], { ok: false });
 assert(fell.source === 'rule' && fell.action.kind === 'dead' && fell.action.whoIndex === 0, '실패하면 규칙');
 var emptyAi = V.commandDecision('준석 죽음', jun2, [], { ok: true, json: { command: '', winner: '', score: -1, go: -1 } });
