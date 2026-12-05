@@ -6,7 +6,10 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="gostop-build" content="20261205g">
+<meta name="gostop-build" content="20261205h">
+<meta name="theme-color" content="#13321f">
+<link rel="manifest" href="gostop.webmanifest">
+<link rel="apple-touch-icon" href="gostop-icon-192.png">
 <title>고스톱 칩 관리</title>
 <style>
 *{box-sizing:border-box}
@@ -1369,7 +1372,7 @@ var L = (function(){
 })();
 if (typeof module!=='undefined') module.exports = L;
 </script>
-<script src="gostop-voice.js?v=20261205g"></script>
+<script src="gostop-voice.js?v=20261205h"></script>
 <script>
 // ===== 화면 =====
 // v2: 0원 시작 + 3종 충전 버튼. 예전 v1 저장분(시작 10만원 방식)은 읽지 않고 새 게임 화면으로 시작
@@ -3552,7 +3555,7 @@ function fsToggle(){
 document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 if(!fsAvail()) document.documentElement.classList.add('nofs');
 window.addEventListener('hashchange', function(){ location.reload(); });
-var APP_BUILD='20261205g';
+var APP_BUILD='20261205h';
 function freshHold(){
   if(RO) return true;
   if(view==='s1'||view==='s2'||view==='s3') return true;
@@ -3583,6 +3586,11 @@ document.addEventListener('visibilitychange', function(){
 setTimeout(checkAppBuild, 600);
 boot();
 wakeBoot();
+if('serviceWorker' in navigator){
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('gostop-sw.js').catch(function(){});
+  });
+}
 </script>
 </body>
 </html>
