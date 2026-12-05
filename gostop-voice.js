@@ -651,6 +651,37 @@
   // 정확한 심판·점수반영은 문장 어디든, 그중 마지막 뒤만 명령. 비슷한 발음은 맨 앞에서만.
   var WAKE_ANY = ['점수반영', '심판아', '심판님', '심판요', '심판'];
   var WAKE_START = ['심파나', '심파요', '신판', '심반', '심팔', '시판', '심편', '심평'];
+  var WAKE_SCORE = ['점수반영해', '점수반여', '점수반형', '점수반연', '점수변영', '점수반엉', '점수넣어', '반영해', '환영해', '반여', '환영', '반영'];
+  var WAKE_LOOSE = ['점수반영', '반영해', '환영해', '점수넣어'];
+  function looseScorePrefix(compact) {
+    var best = null, t, len, slice, d, lo, hi;
+    for (t = 0; t < WAKE_LOOSE.length; t++) {
+      lo = Math.max(2, WAKE_LOOSE[t].length - 1);
+      hi = Math.min(compact.length, WAKE_LOOSE[t].length + 1);
+      for (len = lo; len <= hi; len++) {
+        slice = compact.slice(0, len);
+        d = editDist(slice, WAKE_LOOSE[t]);
+        if (d > 1) continue;
+        if (!best || d < best.dist || (d === best.dist && len > best.len)) best = { len: len, dist: d, word: WAKE_LOOSE[t], slice: slice };
+      }
+    }
+    return best;
+  }
+  function wakeNear(text) {
+    var compact = squash(norm(text));
+    var targets = ['점수반영', '반영해', '환영해', '심판', '점수넣어'];
+    var best = { word: '점수반영', dist: compact ? 99 : 0, slice: '' };
+    var limit = Math.min(compact.length, 6), len, t, slice, d;
+    for (len = 2; len <= limit; len++) {
+      slice = compact.slice(0, len);
+      for (t = 0; t < targets.length; t++) {
+        d = editDist(slice, targets[t]);
+        if (d < best.dist) best = { word: targets[t], dist: d, slice: slice };
+      }
+    }
+    best.why = best.slice ? (best.word + '과 거리 ' + best.dist + ' (' + best.slice + ')') : '호출어 없음';
+    return best;
+  }
   function takeWake(text) {
     var heard = norm(text);
     if (!heard) return { heard: '', wake: false, command: '', wakeOnly: false, wakeWord: '' };
@@ -673,7 +704,17 @@
     WAKE_START.forEach(function (w) {
       if (compact.indexOf(w) === 0) consider(w, 0);
     });
-    if (bestAt < 0) return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '' };
+    WAKE_SCORE.forEach(function (w) {
+      if (compact.indexOf(w) === 0) consider(w, 0);
+    });
+    if (bestAt < 0) {
+      var loose = looseScorePrefix(compact);
+      if (loose) { bestAt = 0; bestWord = loose.slice; }
+    }
+    if (bestAt < 0) {
+      var near = wakeNear(heard);
+      return { heard: heard, wake: false, command: '', wakeOnly: false, wakeWord: '', near: near, why: near.why };
+    }
     var end = bestAt + bestWord.length;
     var heardEnd = (map[end - 1] || 0) + 1;
     var command = heard.slice(heardEnd).replace(/^[\s,]+/, '').trim();
@@ -747,12 +788,38 @@
     return { ok: true, t: now };
   }
 
-  // 호출어 대기가 켜져 있을 때의 반응. 확인창이 아니면 심판·점수반영이 있어야 한다.
+  function bareScoreCommand(text, names) {
+    var c = prepCompact(squash(norm(text)));
+    if (!c) return false;
+    var hasPoint = /\d+점/.test(c) || /(한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열)점/.test(c);
+    var hasWin = /점승|승리|이겼|이김|이긴/.test(c);
+    if (!hasPoint || !hasWin) return false;
+    if (/\d+번/.test(c)) return true;
+    var i, n, keys;
+    for (i = 0; i < (names || []).length; i++) {
+      n = squash(names[i]);
+      if (n && c.indexOf(n) >= 0) return true;
+    }
+    keys = Object.keys(MEMBER_ALIAS);
+    for (i = 0; i < keys.length; i++) if (c.indexOf(keys[i]) >= 0) return true;
+    return false;
+  }
+  function bareDeadCommand(text, names) {
+    var cmd = parseVoiceCommand(text, names || []);
+    if (!cmd || cmd.kind !== 'dead') return false;
+    if (cmd.whoIndex >= 0) return true;
+    return /\d+번/.test(squash(norm(text)));
+  }
+  // 호출어 대기가 켜져 있을 때의 반응. 듣기 구간에서는 점수 명령이면 호출어가 없어도 받는다.
   function wakeGate(text, opts) {
     opts = opts || {};
     if (opts.confirming) return { act: 'confirm' };
     var hit = takeWake(text);
-    if (!hit.wake && !opts.hot) return { act: 'silent' };
+    if (!hit.wake && !opts.hot) {
+      if (bareScoreCommand(text, opts.names)) return { act: 'speak', text: String(text || '').trim(), bare: 'score' };
+      if (opts.deadStage && bareDeadCommand(text, opts.names)) return { act: 'speak', text: String(text || '').trim(), bare: 'dead' };
+      return { act: 'silent', heard: hit.heard || '', why: hit.why || '호출어 없음', near: hit.near || null };
+    }
     if (hit.wake && hit.wakeOnly) return { act: 'arm', heard: hit.heard };
     var said = hit.wake ? (hit.command || '') : String(text || '').trim();
     if (!said) return { act: 'arm', heard: hit.heard || '' };
@@ -1302,6 +1369,7 @@
       text: String(raw.text || ''),
       judge: String(raw.judge || ''),
       voice: String(raw.voice || ''),
+      why: String(raw.why || ''),
       version: String(raw.version || '')
     };
   }
@@ -1355,7 +1423,8 @@
         alts: voiceErrList(row.alts),
         screen: String(row.screen || ''),
         t: row.t || 0,
-        version: String(row.version || version || '')
+        version: String(row.version || version || ''),
+        why: String(row.why || row.summary || '')
       };
     }
     if (row.kind === 'confirm') {
@@ -1422,7 +1491,8 @@
         return [
           (n + 1) + '. ' + when + ' · 호출어 없음 · 화면 ' + (row.screen || ''),
           '들은 말: ' + (row.heard || '(없음)'),
-          '후보: ' + ((row.alts && row.alts.length) ? row.alts.join(' | ') : '(없음)')
+          '후보: ' + ((row.alts && row.alts.length) ? row.alts.join(' | ') : '(없음)'),
+          '이유: ' + (row.why || row.summary || '호출어 없음')
         ].join('\n');
       }
       if (row.kind === 'confirm') {
@@ -1449,7 +1519,32 @@
     }).join('\n\n');
   }
 
-  var GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
+  var GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+  function geminiFlashNames(models) {
+    var found = [], i, raw, name, methods;
+    for (i = 0; i < (models || []).length; i++) {
+      raw = models[i];
+      name = String((raw && raw.name) || raw || '').replace(/^models\//, '');
+      methods = raw && raw.supportedGenerationMethods;
+      if (methods && methods.indexOf('generateContent') < 0) continue;
+      if (!/flash/i.test(name)) continue;
+      if (/embedding|imagen|image|tts|live|audio|aqa|vision/i.test(name)) continue;
+      if (found.indexOf(name) < 0) found.push(name);
+    }
+    if (!found.length) return GEMINI_MODELS.slice();
+    found.sort(function (a, b) {
+      function rank(n) {
+        var at = GEMINI_MODELS.indexOf(n);
+        if (at >= 0) return at;
+        if (/2\.0/.test(n)) return 80;
+        if (/preview|exp/.test(n)) return 70;
+        return 40;
+      }
+      var d = rank(a) - rank(b);
+      return d || (a < b ? -1 : 1);
+    });
+    return found;
+  }
   function geminiModelOrder(saved, models) {
     var list = (models || GEMINI_MODELS).slice();
     saved = String(saved || '');
@@ -1480,20 +1575,26 @@
     var now = opts.now || function () { return Date.now(); };
     var deadline = now() + (opts.budgetMs || 12000);
     var minLeft = opts.minLeft == null ? 800 : opts.minLeft;
+    var tried = [];
     function fail(reason) {
       var err = new Error('gemini');
       err.reason = reason;
+      err.tried = tried.slice();
       return Promise.reject(err);
     }
     function step(i) {
-      if (i >= models.length) return fail('모델을 쓸 수 없어요');
-      if (now() > deadline - minLeft) return fail('시간 초과');
+      if (i >= models.length) {
+        var brief = tried.map(function (t) { return t.model + ' ' + (t.reason || '실패'); }).join(', ');
+        return fail(brief ? ('모델을 쓸 수 없어요: ' + brief.slice(0, 160)) : '모델을 쓸 수 없어요');
+      }
+      if (now() > deadline - minLeft) return fail(tried.length ? ('시간 초과: ' + tried.map(function (t) { return t.model; }).join(', ')) : '시간 초과');
       return Promise.resolve().then(function () {
         return opts.call(models[i], Math.max(0, deadline - now()));
       }).then(function (json) {
         if (opts.remember) opts.remember(models[i]);
         return json;
       }, function (err) {
+        tried.push({ model: models[i], reason: (err && err.reason) || '실패' });
         if (err && (err.modelMissing || err.retry)) return step(i + 1);
         throw err;
       });
@@ -1553,7 +1654,7 @@
     };
   }
 
-  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, handHasDeadStep: handHasDeadStep, wakeWindow: wakeWindow, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY, TTS_RATE: TTS_RATE, TTS_PITCH: TTS_PITCH, pickTtsVoice: pickTtsVoice, ttsSpeakPlan: ttsSpeakPlan };
+  var api = { parseVoiceScore: parseVoiceScore, suhyeonSay: suhyeonSay, suhyeonSides: suhyeonSides, aiJsonToVoice: aiJsonToVoice, matchPlayer: matchPlayer, koNumber: koNumber, takeWake: takeWake, wakeGate: wakeGate, judgeVoiceConfirm: judgeVoiceConfirm, confirmFromAlts: confirmFromAlts, judgeConfirmIntent: judgeConfirmIntent, confirmDecision: confirmDecision, confirmIntentPrompt: confirmIntentPrompt, commandPrompt: commandPrompt, commandDecision: commandDecision, isConfirmEcho: isConfirmEcho, confirmEarPlan: confirmEarPlan, parseVoiceCommand: parseVoiceCommand, parseVoiceButton: parseVoiceButton, matchVoiceUi: matchVoiceUi, addVoiceError: addVoiceError, voiceErrWorth: voiceErrWorth, voiceErrText: voiceErrText, voiceErrSummary: voiceErrSummary, voiceErrPayload: voiceErrPayload, voiceErrSendKey: voiceErrSendKey, geminiModelOrder: geminiModelOrder, geminiModelMissing: geminiModelMissing, geminiThinking: geminiThinking, geminiRunModels: geminiRunModels, wakeFromAlts: wakeFromAlts, wakeMissAllow: wakeMissAllow, handHasDeadStep: handHasDeadStep, wakeWindow: wakeWindow, wakeNear: wakeNear, geminiFlashNames: geminiFlashNames, GEMINI_MODELS: GEMINI_MODELS, VOICE_ERR_KEY: VOICE_ERR_KEY, VOICE_ERR_MAX: VOICE_ERR_MAX, VOICE_ERR_URL: VOICE_ERR_URL, VOICE_ERR_SEND_KEY: VOICE_ERR_SEND_KEY, TTS_RATE: TTS_RATE, TTS_PITCH: TTS_PITCH, pickTtsVoice: pickTtsVoice, ttsSpeakPlan: ttsSpeakPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.GostopVoice = api;
 })(typeof window !== 'undefined' ? window : this);
